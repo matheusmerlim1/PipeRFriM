@@ -66,7 +66,7 @@ class Neutro:
     def ponteiros(self, k_elem):
         """15 ponteiros de dados auxiliares do elemento (1-based; 0 = nenhum):
         [0] BEND [1] RIGID [2] EXPJT [3] RESTRANT [4] DISPLMNT [5] FORCMNT [6] UNIFORM [7] WIND [8] OFFSETS
-        [9] ALLOWBLS [10] SIF&TEES [11] REDUCERS [12] FLANGES [13] EQUIPMNT [14] ... — as 3 últimas linhas de
+        [9] ALLOWBLS [10] SIF&TEES [11] ? [12] REDUCERS [13] FLANGES [14] EQUIPMNT (cii_layout.py) — as 3 últimas linhas de
         inteiros do elemento (6 + 6 + 3)."""
         j = self.secao("ELEMENTS")[1]
         m = k_elem + 9

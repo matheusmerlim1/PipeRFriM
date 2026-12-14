@@ -10,17 +10,21 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QScrollArea, QSpinBox, QTableWidget, QTabWidget,
+                               QLabel, QLineEdit, QScrollArea, QSpinBox, QTableWidget, QTabWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
 from interface import entrada_aux as X
 from interface import entrada_aux2 as X2
-from interface.entrada_aux import fmt, num
+from interface import entrada_aux3 as X3
+from interface.entrada_aux import _form, fmt, num
 from interface.entrada_nav import AUX, COLS_LISTA, KPA, NavegacaoMixin
 from piperan import projeto as PJ
 from piperan import tubos
 
 KGM3 = 1e-9             # kg/m³ → kg/mm³
+BLOCOS_CK = [("curva", "redutor", "rigido", "sif", "junta"), ("rest", "desloc", "mola"), ("forcas", "unif")]
+ROT_CK = {"adm": "Tensões admissíveis", "sif": "SIFs e tês", "mola": "Suportes de mola", "junta": "Junta de expansão",
+          "forcas": "Forças/momentos", "unif": "Cargas uniformes", "desloc": "Deslocamentos", "rest": "Restrições"}
 
 
 def nps_pol(e) -> float | None:
@@ -44,8 +48,9 @@ class Entrada(NavegacaoMixin, QWidget):
         self._montar()
 
     # ------------------------------------------------------------------ tela
-    def _campo(self, largura=90):
+    def _campo(self, largura=110):
         w = QLineEdit()
+        w.setMinimumWidth(90)
         w.setMaximumWidth(largura)
         w.editingFinished.connect(self._gravar)
         return w
@@ -59,7 +64,8 @@ class Entrada(NavegacaoMixin, QWidget):
         self.lista.verticalHeader().setVisible(False)
         self.lista.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.lista.currentCellChanged.connect(lambda r, *_: self._lista_escolheu(r))
-        self.abas_aux = QTabWidget()                       # dados auxiliares (painel à direita, como no CAESAR)
+        self.abas_aux = QTabWidget()                       # dados auxiliares: abas verticais, como no CAESAR
+        self.abas_aux.setTabPosition(QTabWidget.West)
         self.lb_el = QLabel()
 
         g_no = QGroupBox("Elemento")
@@ -70,81 +76,101 @@ class Entrada(NavegacaoMixin, QWidget):
         self.nome, self.linha = QLineEdit(), QLineEdit()
         for w in (self.nome, self.linha):
             w.editingFinished.connect(self._gravar)
-        f.addWidget(QLabel("De"), 0, 0); f.addWidget(self.de, 0, 1)
-        f.addWidget(QLabel("Para"), 0, 2); f.addWidget(self.para, 0, 3)
-        f.addWidget(QLabel("Nome"), 1, 0); f.addWidget(self.nome, 1, 1)
-        f.addWidget(QLabel("Linha"), 1, 2); f.addWidget(self.linha, 1, 3)
+        f.addWidget(QLabel("De:"), 0, 0); f.addWidget(self.de, 0, 1)
+        f.addWidget(QLabel("Para:"), 1, 0); f.addWidget(self.para, 1, 1)
 
         g_d = QGroupBox("Deltas (mm)")
-        h = QHBoxLayout(g_d)
+        h = _form(g_d)
         self.dx, self.dy, self.dz = self._campo(), self._campo(), self._campo()
-        for n, w in (("ΔX", self.dx), ("ΔY ↑", self.dy), ("ΔZ", self.dz)):
-            h.addWidget(QLabel(n)); h.addWidget(w)
+        for n, w in (("DX:", self.dx), ("DY (↑):", self.dy), ("DZ:", self.dz)):
+            h.addRow(n, w)
         self.lb_L = QLabel()
-        h.addWidget(self.lb_L); h.addStretch(1)
+        h.addRow("", self.lb_L)
 
         g_s = QGroupBox("Seção")
-        f = QFormLayout(g_s)
+        f = _form(g_s)
         self.cb_nps = QComboBox(); self.cb_nps.addItem(""); self.cb_nps.addItems(tubos.nps_lista())
         self.cb_nps.currentTextChanged.connect(self._nps)
         self.cb_sch = QComboBox(); self.cb_sch.currentTextChanged.connect(self._sch)
         self.od, self.t = self._campo(), self._campo()
         self.tol, self.corr, self.isol = self._campo(), self._campo(), self._campo()
-        hs = QHBoxLayout(); hs.addWidget(QLabel("NPS")); hs.addWidget(self.cb_nps); hs.addWidget(QLabel("Schedule"))
-        hs.addWidget(self.cb_sch); hs.addStretch(1)
-        f.addRow(hs)
-        f.addRow("Ø externo (mm)", self.od)
-        f.addRow("Parede (mm)", self.t)
-        f.addRow("Tolerância de fabricação (%)", self.tol)
-        f.addRow("Sobrespessura de corrosão (mm)", self.corr)
-        f.addRow("Espessura do isolamento (mm)", self.isol)
+        f.addRow("NPS:", self.cb_nps)
+        f.addRow("Schedule:", self.cb_sch)
+        f.addRow("Diâmetro (mm):", self.od)
+        f.addRow("Parede (mm):", self.t)
+        f.addRow("−Tol. fabr. (%):", self.tol)
+        f.addRow("Corrosão (mm):", self.corr)
+        f.addRow("Isolamento (mm):", self.isol)
 
-        g_tp = QGroupBox("Operação")
-        gl = QGridLayout(g_tp)
-        self.T = [self._campo(70) for _ in range(9)]
-        self.P = [self._campo(70) for _ in range(9)]
-        for k in range(9):
-            gl.addWidget(QLabel(f"T{k + 1} (°C)"), k // 3, 2 * (k % 3)); gl.addWidget(self.T[k], k // 3, 2 * (k % 3) + 1)
-            gl.addWidget(QLabel(f"P{k + 1} (kPa)"), 3 + k // 3, 2 * (k % 3)); gl.addWidget(self.P[k], 3 + k // 3, 2 * (k % 3) + 1)
-        self.hp = self._campo(70)
-        gl.addWidget(QLabel("HP teste (kPa)"), 6, 0); gl.addWidget(self.hp, 6, 1)
+        g_tp = QGroupBox("Temperaturas e pressões")
+        gl = _form(g_tp)
+        self.T = [self._campo(110) for _ in range(9)]
+        self.P = [self._campo(110) for _ in range(9)]
+        self._mais_tp = []                                 # T4–T9 / P4–P9: escondidos até clicar em »
+        for nome, ws, un in (("Temp", self.T, "°C"), ("Pressão", self.P, "kPa")):
+            for n, w in enumerate(ws):
+                rot = QLabel(f"{nome} {n + 1} ({un}):")
+                gl.addRow(rot, w)
+                if n >= 3:
+                    self._mais_tp += [rot, w]
+        self.hp = self._campo(110)
+        gl.addRow("Pressão hidro (kPa):", self.hp)
+        self.bt_mais = QToolButton(text="»", checkable=True, toolTip="Mostrar T4–T9 e P4–P9")
+        self.bt_mais.toggled.connect(lambda v: [w.setVisible(v) for w in self._mais_tp])
+        gl.addRow(self.bt_mais)
+        for w in self._mais_tp:
+            w.hide()
 
         g_m = QGroupBox("Material e densidades")
-        f = QFormLayout(g_m)
+        f = _form(g_m)
         self.cb_mat = QComboBox()
         for nome, n in PJ.materiais_disponiveis():
             self.cb_mat.addItem(f"{n} {nome}" if n else nome, (nome, n))
         self.cb_mat.currentIndexChanged.connect(self._material)
         self.E, self.nu = self._campo(), self._campo()
         self.rho_t, self.rho_f, self.rho_i = self._campo(), self._campo(), self._campo()
-        f.addRow("Material", self.cb_mat)
-        f.addRow("E a frio (MPa)", self.E)
-        f.addRow("Poisson", self.nu)
-        f.addRow("Densidade do tubo (kg/m³)", self.rho_t)
-        f.addRow("Densidade do fluido (kg/m³)", self.rho_f)
-        f.addRow("Densidade do isolamento (kg/m³)", self.rho_i)
-
-        g_aux = QGroupBox("Auxiliares")
-        ha = QGridLayout(g_aux)
         self.ck = {}
-        for k, (chave, rot) in enumerate(AUX):
-            c = QCheckBox(rot); c.toggled.connect(lambda v, ch=chave: self._aux(ch, v))
-            self.ck[chave] = c; ha.addWidget(c, k // 4, k % 4)
-        self.q = {"curva": X.QuadroCurva(), "rigido": X.QuadroRigido(), "rest": X.QuadroRestricoes(),
+        for chave, rot in AUX:
+            c = QCheckBox(ROT_CK.get(chave, rot)); c.toggled.connect(lambda v, ch=chave: self._aux(ch, v))
+            self.ck[chave] = c
+        f.addRow("Material:", self.cb_mat)
+        f.addRow("", self.ck["adm"])
+        f.addRow("E a frio (MPa):", self.E)
+        f.addRow("Poisson:", self.nu)
+        f.addRow("Dens. tubo (kg/m³):", self.rho_t)
+        f.addRow("Dens. fluido (kg/m³):", self.rho_f)
+        f.addRow("Dens. isolam. (kg/m³):", self.rho_i)
+
+        grupos_ck = []                                     # caixas de marcar em 3 blocos, como o CAESAR
+        for bloco in BLOCOS_CK:
+            g = QGroupBox(); gg = QGridLayout(g); gg.setVerticalSpacing(2)
+            for k, ch in enumerate(bloco):
+                gg.addWidget(self.ck[ch], k // 2, k % 2)
+            grupos_ck.append(g)
+        self.q = {"curva": X.QuadroCurva(), "rigido": X.QuadroRigido(), "rest": X3.QuadroRestricoes(),
                   "sif": X.QuadroSIF(), "forcas": X.QuadroForcas(), "desloc": X.QuadroDeslocamentos(),
-                  "unif": X.QuadroUniformes(), "adm": X.QuadroAdmissiveis()}
+                  "unif": X.QuadroUniformes(), "adm": X3.QuadroAdmissiveis()}
         self.extras = X2.novos_quadros()                   # redutor, junta, molas: tem/carregar/gravar/limpar
         self.q.update(self.extras)
+        g_lin = QWidget(); fl = QFormLayout(g_lin); fl.setContentsMargins(4, 4, 4, 4)
+        fl.addRow("Número da linha:", self.linha)
+        fl.addRow("Nome do elemento:", self.nome)
         corpo = QWidget()
-        v = QVBoxLayout(corpo)
-        for w in (g_no, g_d, g_s, g_tp, g_m, g_aux):
-            v.addWidget(w)
+        hc = QHBoxLayout(corpo)
+        colunas = [(g_no, g_d, g_s, g_tp), (*grupos_ck, g_m), (self.abas_aux, g_lin)]
+        for k, ws in enumerate(colunas):
+            v = QVBoxLayout(); v.setSpacing(4)
+            for w in ws:
+                v.addWidget(w, 1 if w is self.abas_aux else 0)
+            if k < 2:
+                v.addStretch(1)
+            hc.addLayout(v, 2 if k == 2 else 0)
         self._rolos = {}                                   # cada auxiliar rola dentro da aba (painel estreito)
         for ch, q in self.q.items():
             q.mudou.connect(self._gravar)
             r = self._rolos[ch] = QScrollArea(); r.setWidgetResizable(True); r.setWidget(q)
             r.setFrameShape(QScrollArea.NoFrame)
-        v.addStretch(1)
+        self._montar_abas({ch: ROT_CK.get(ch, rot) for ch, rot in AUX})
         rolar = QScrollArea(); rolar.setWidgetResizable(True); rolar.setWidget(corpo)
         tudo = QVBoxLayout(self); tudo.setContentsMargins(2, 2, 2, 2)
         tudo.addWidget(self.lb_el); tudo.addWidget(rolar, 1)
@@ -241,6 +267,7 @@ class Entrada(NavegacaoMixin, QWidget):
         for ch, v in tem.items():
             self.ck[ch].setChecked(v)
             self._aba(ch, v)
+        self._aba_inicial()
         self._carregar_quadros()
         self._carregando = False
 

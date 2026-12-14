@@ -10,6 +10,7 @@ from interface.tabelas import _preencher
 from piperan import projeto as PJ
 
 NOME = "PipeRFriM"
+FILTRO_CII = "CAESAR II neutro (*.cii)"
 
 
 class ProjetoMixin:
@@ -19,7 +20,8 @@ class ProjetoMixin:
         self.setWindowTitle(f"{NOME} — {nome}{' *' if self.sujo else ''}")
 
     def _habilitar(self):
-        for a in (self.ac_rodar, self.ac_casos, self.ac_salvar, self.ac_salvar_como, *self.ac_elem):
+        for a in (self.ac_rodar, self.ac_casos, self.ac_salvar, self.ac_salvar_como, self.ac_verificar,
+                  *self.ac_elem):
             a.setEnabled(self.mod is not None)
         self.ac_os.setEnabled(False)
 
@@ -44,6 +46,7 @@ class ProjetoMixin:
         self.lb_modelo.setText(f"<b>{p.name}</b> — projeto novo: preencha o elemento 10 → 20 e use Continuar.")
         self._listar_casos()
         self.entrada.carregar(self.mod)
+        self.historico_zerar()
         self.abas_baixo.setCurrentWidget(self.entrada.lista)
         self._habilitar()
         self.log(f"Projeto novo {p}")
@@ -61,15 +64,36 @@ class ProjetoMixin:
         return True
 
     def salvar_como(self, caminho=None):
+        """caminho .cii (ou o filtro "CAESAR II neutro" no diálogo) = exporta para o CAESAR; o projeto (.pfm) e o
+        self.caminho não mudam. Qualquer outro = projeto .pfm."""
         if self.mod is None:
             return False
+        if not isinstance(caminho, (str, Path)):         # QAction.triggered pode mandar o bool "checked"
+            caminho = None
+        filtro = ""
         if caminho is None:
             ini = str(self.caminho.with_suffix(PJ.EXTENSAO)) if self.caminho else self.cfg.value("pasta", "")
-            caminho, _ = QFileDialog.getSaveFileName(self, "Salvar projeto", ini, "Projeto PipeRFriM (*.pfm)")
+            caminho, filtro = QFileDialog.getSaveFileName(self, "Salvar projeto", ini,
+                                                          f"Projeto PipeRFriM (*.pfm);;{FILTRO_CII}")
             if not caminho:
                 return False
+        if Path(caminho).suffix.lower() == ".cii" or filtro == FILTRO_CII:
+            return self.exportar_cii(Path(caminho).with_suffix(".cii"))
         self.caminho = Path(caminho).with_suffix(PJ.EXTENSAO)
         return self.salvar()
+
+    def exportar_cii(self, caminho):
+        """grava o modelo como arquivo neutro do CAESAR II e lista no registro o que não foi representado"""
+        from piperan.caesar.escrever_cii import escrever_cii
+        self.entrada._gravar()
+        try:
+            avisos = escrever_cii(self.mod, caminho)
+        except Exception as e:  # noqa: BLE001 — modelo incompleto: avisa sem derrubar a janela
+            self.log(f"Não foi possível gravar {caminho}: {e}")
+            return False
+        self.cfg.setValue("pasta", str(Path(caminho).parent))
+        self.log(f"Exportado para o CAESAR II (neutro) {caminho}" + "".join("\n  aviso: " + a for a in avisos))
+        return True
 
     def _pode_descartar(self):
         if not self.sujo or self.fora_da_tela:
@@ -80,7 +104,44 @@ class ProjetoMixin:
             return self.salvar()
         return r == QMessageBox.Discard
 
+    # ------------------------------------------------------------------ desfazer / refazer
+    def historico_zerar(self):
+        import copy
+        self._hist, self._hist_pos, self._restaurando = [copy.deepcopy(self.mod)], 0, False
+
+    def _guardar(self):
+        import copy
+        if getattr(self, "_restaurando", False) or self.mod is None or not hasattr(self, "_hist"):
+            return
+        del self._hist[self._hist_pos + 1:]
+        self._hist.append(copy.deepcopy(self.mod))
+        if len(self._hist) > 60:                     # guarda as 60 últimas alterações
+            self._hist.pop(0)
+        self._hist_pos = len(self._hist) - 1
+
+    def desfazer(self, passo=-1):
+        import copy
+        if self.mod is None or not hasattr(self, "_hist"):
+            return False
+        k = self._hist_pos + passo
+        if not 0 <= k < len(self._hist):
+            return False
+        self._hist_pos = k
+        self._restaurando = True
+        try:
+            self.mod = copy.deepcopy(self._hist[k])
+            self.entrada.carregar(self.mod, min(self.entrada.i, len(self.mod.elementos) - 1))
+            self._mudou()
+        finally:
+            self._restaurando = False
+        self.statusBar().showMessage("Desfeito" if passo < 0 else "Refeito")
+        return True
+
+    def refazer(self):
+        return self.desfazer(+1)
+
     def _mudou(self):
+        self._guardar()
         self.sujo = True
         self._titulo()
         if self.resultados:
@@ -96,6 +157,18 @@ class ProjetoMixin:
             if msg != getattr(self, "_ultimo_aviso_3d", None):
                 self.log(msg)
             self._ultimo_aviso_3d = msg
+
+    def verificar(self):
+        """Verificar erros (Error Check do CAESAR): o que impede rodar, no registro e na barra de estado"""
+        if self.mod is None:
+            return []
+        self.entrada._gravar()
+        erros = PJ.preparar(self.mod)
+        msg = f"Verificação: {len(erros)} erro(s)" if erros else "Verificação: sem erros — pode rodar (F5)"
+        self.log(msg + ("".join("\n  " + x for x in erros)))
+        self.statusBar().showMessage(msg)
+        self.abas_baixo.setCurrentWidget(self.txt_log)
+        return erros
 
     def editar_casos(self):
         if self.mod is None:

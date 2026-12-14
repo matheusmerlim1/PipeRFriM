@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
 from piperan import atualizacao as A
@@ -21,6 +21,7 @@ from piperan.abrir import EXTENSOES, abrir
 from piperan.casos_padrao import casos_padrao
 
 NOME = "PipeRFriM"
+VERSAO_LAYOUT = 3                     # muda quando as barras mudam (descarta o arranjo salvo antigo)
 
 
 class _Trabalho(QObject):
@@ -49,12 +50,20 @@ class Janela(ProjetoMixin, QMainWindow):
         self.sujo = False
         self._t_desenho = QTimer(self, singleShot=True, interval=350, timeout=self._redesenhar)
         self.setWindowTitle(NOME)
+        self.setWindowIcon(QIcon(str(Path(__file__).parent / "recursos" / "piperfrim.png")))
         self.resize(1400, 860)
         self._menus()
         self._layout()
+        from interface.config_ui import aplicar
+        aplicar(self)
+        self._estado_padrao = self.saveState(VERSAO_LAYOUT)
+        if not fora_da_tela:                              # barras e painéis onde o usuário deixou
+            estado = self.cfg.value("estado_janela")
+            if estado is not None:
+                self.restoreState(estado, VERSAO_LAYOUT)
         if arquivo:
             self.abrir(arquivo)
-        if not fora_da_tela and not A.desligada():           # ao abrir: procura versão nova (2º plano)
+        if not fora_da_tela and not A.desligada() and self.cfg.value("procurar_atualizacao", True, type=bool):
             QTimer.singleShot(2000, lambda: self.procurar_atualizacao(manual=False))
         from piperan import motor_opensees
         self.log("Motor de flexibilidade próprio pronto (B31.3). OpenSees: " +
@@ -64,8 +73,9 @@ class Janela(ProjetoMixin, QMainWindow):
     # ------------------------------------------------------------------ montagem
     def _menus(self):
         m = self.menuBar().addMenu("&Arquivo")
-        m.addAction(QAction("&Novo projeto…", self, shortcut=QKeySequence.New, triggered=self.novo_projeto))
-        m.addAction(QAction("&Abrir modelo…", self, shortcut=QKeySequence.Open, triggered=self._escolher))
+        self.ac_novo = QAction("&Novo projeto…", self, shortcut=QKeySequence.New, triggered=self.novo_projeto)
+        self.ac_abrir = QAction("&Abrir modelo…", self, shortcut=QKeySequence.Open, triggered=self._escolher)
+        m.addActions([self.ac_novo, self.ac_abrir])
         self.ac_salvar = QAction("&Salvar", self, shortcut=QKeySequence.Save, triggered=self.salvar, enabled=False)
         self.ac_salvar_como = QAction("Salvar &como…", self, shortcut=QKeySequence.SaveAs, triggered=self.salvar_como,
                                       enabled=False)
@@ -79,6 +89,10 @@ class Janela(ProjetoMixin, QMainWindow):
         self.ac_rodar = QAction("&Rodar casos", self, shortcut="F5", triggered=self.rodar, enabled=False)
         self.ac_os = QAction("&Verificar com OpenSees", self, triggered=self.verificar_opensees, enabled=False)
         m.addActions([self.ac_rodar, self.ac_os])
+        m = self.menuBar().addMenu("&Opções")
+        m.addAction(QAction("&Configurações…", self, triggered=self.configuracoes))
+        m.addAction(QAction("&Restaurar arranjo das barras", self,
+                            triggered=lambda: self.restoreState(self._estado_padrao, VERSAO_LAYOUT)))
         m = self.menuBar().addMenu("Aj&uda")
         m.addAction(QAction("Procurar &atualização…", self, triggered=lambda: self.procurar_atualizacao(manual=True)))
         m.addAction(QAction("&Sobre", self, triggered=self._sobre))
@@ -115,6 +129,7 @@ class Janela(ProjetoMixin, QMainWindow):
                                f"{len(mod.casos)} casos ({origem}).")
         self._listar_casos()
         self.entrada.carregar(mod)
+        self.historico_zerar()
         self._redesenhar(reset=True)
         for a in avisos:
             self.log("aviso: " + a)
@@ -257,6 +272,10 @@ class Janela(ProjetoMixin, QMainWindow):
             self.log("Procurando atualizações no GitHub…")
         self._procurador.iniciar(procurar)
 
+    def configuracoes(self):
+        from interface.config_ui import Configuracoes
+        Configuracoes(self).exec()
+
     def _sobre(self):
         v = A.versao_local() or "desenvolvimento"
         QMessageBox.about(self, NOME, f"<b>{NOME}</b> — análise de flexibilidade de tubulação (B31.3)<br>"
@@ -267,6 +286,8 @@ class Janela(ProjetoMixin, QMainWindow):
         if not self._pode_descartar():
             ev.ignore()
             return
+        if not self.fora_da_tela:
+            self.cfg.setValue("estado_janela", self.saveState(VERSAO_LAYOUT))
         try:
             self.vista.pl.close()                     # libera a janela de render do VTK (senão cai ao sair do Python)
         except Exception:  # noqa: BLE001
@@ -276,8 +297,15 @@ class Janela(ProjetoMixin, QMainWindow):
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
+    if sys.platform == "win32":                       # barra de tarefas com o ícone do programa (não o do Python)
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PipeRFriM.PipeRFriM")
+        except Exception:  # noqa: BLE001
+            pass
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName(NOME)
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "recursos" / "piperfrim.png")))
     j = Janela(argv[1] if len(argv) > 1 else None)
     j.show()
     return app.exec()

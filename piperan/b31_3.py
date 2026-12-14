@@ -10,7 +10,7 @@ CIRCUNFERENCIAL (informativa): P·d_c / (2 t_c).
 OCASIONAL: SL + ocasional ≤ 1,33 Sh (verificação no caso OCC combinado).
 
 SIF (Tabela D300 da B31.3-2018; o CAESAR 14 com a B31.3-2022 usa a B31J nos tês — pendente obter a norma):
-  curva: h = T·R/r2², k = 1,65/h, ii = 0,9/h^(2/3), io = 0,75/h^(2/3)  (≥ 1; só nos trechos do ARCO)
+  curva: h = T·R/r2², k = 1,65/h, ii = 0,9/h^(2/3), io = 0,75/h^(2/3)  (≥ 1; só nos trechos do ARCO); Nota 7 (pressão)
   tê forjado B16.9 (tipo 3) / inserto contorno: h = 3,1·T/r2;  sem reforço (2): h = T/r2;
   io = 0,9/h^(2/3), ii = 0,75·io + 0,25; SIF informado no modelo tem prioridade.
 """
@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .elementos import Secao
+from .malha import pressao_curva
 
 
 @dataclass
@@ -46,7 +47,8 @@ def sif_curva(el):
     T = c.t_conexao or el.t
     r2 = (el.od - T) / 2
     h = T * c.raio / r2 ** 2
-    return max(0.9 / h ** (2 / 3), 1.0), max(0.75 / h ** (2 / 3), 1.0)
+    fs = pressao_curva(el)[1]                       # Nota 7: curva de parede fina com pressão
+    return max(0.9 / h ** (2 / 3) / fs, 1.0), max(0.75 / h ** (2 / 3) / fs, 1.0)
 
 
 def sif_redutor(el):

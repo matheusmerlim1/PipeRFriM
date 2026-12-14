@@ -3,7 +3,7 @@
 Programa de análise de tubulação na mesma lógica do CAESAR II: elementos FROM→TO com ΔX/ΔY/ΔZ, curvas, rígidos,
 redutores, juntas de expansão, restrições (âncora, guias, batentes, apoios unidirecionais com folga e atrito), suportes
 de mola projetados (variável ou carga constante), tês com SIF, forças, deslocamentos impostos, cargas uniformes e casos de
-carga SUS/OPE/EXP/OCC/HYD/Alt-SUS. Tensões pela ASME B31.3.
+carga SUS/OPE/EXP/OCC/HYD/Alt-SUS. Tensões pela ASME B31.3 (curvas de parede fina com a correção de pressão da Nota 7 do Apêndice D, como o CAESAR).
 
 ## Projeto novo
 Arquivo › Novo projeto (Ctrl+N): a entrada é como o Piping Input do CAESAR — um elemento por vez (DE → PARA, ΔX/ΔY/ΔZ),
@@ -12,10 +12,18 @@ seção por NPS e schedule (ASME B36.10M) ou Ø/parede, T1–T9, P1–P9, HP, ma
 "Continuar" cria o próximo elemento herdando as propriedades. O 3D acompanha a digitação. Casos de carga em F4
 (recomendados como o CAESAR). O projeto é salvo em `.pfm`.
 
-Janela no arranjo do CAESAR: vista 3D no centro (fundo escuro, vistas Iso/Frente/Topo/Lateral), formulário do elemento
-à esquerda, dados auxiliares em abas à direita, e embaixo Lista de elementos / Casos de carga / Resultados / Mensagens.
-Barra de ferramentas e menu Editar: ◀ Anterior, Próximo ▶, Continuar, Dividir (Break: nó novo no meio), Excluir,
-Localizar nó (Ctrl+F). Clicar num nó do 3D leva o formulário ao elemento dele. Os painéis podem ser movidos ou soltos.
+Janela no arranjo do Classic Piping Input do CAESAR, com os ícones nos mesmos grupos e posições: em cima, 1ª linha
+arquivo (novo, abrir, salvar), editar (recortar, copiar, colar elemento), imprimir/exportar o desenho, inserir elemento
+antes/depois, salvar e verificar; 2ª linha lista, verificar erros, rodar em lote, casos de carga, rodar, válvula/flange,
+parâmetros, zoom, mouse, modo de desenho (sólido, translúcido, aramado, linha de centro), vistas e o que mostrar no 3D.
+À esquerda: navegação (primeiro, anterior, próximo, último, localizar nó, continuar, desfazer/refazer), edição (notas,
+dividir, duplicar, distância), nós (coordenadas, renumerar, incremento, fechar laço) e atalhos dos componentes. À direita:
+operações em bloco (girar, duplicar, excluir, renumerar trecho), temperatura/pressão em vários elementos e atalhos das
+cargas. Cada grupo é uma barra que se arrasta; o arranjo fica gravado (Opções › Restaurar arranjo das barras volta ao
+padrão). Menus Arquivo, Editar, Modelo, Ambiente, Global, Opções, Exibir, Ferramentas e Ajuda. Formulário em 3 colunas
+(dados do elemento | caixas de marcar e material | abas verticais dos auxiliares, todas visíveis em ordem alfabética).
+A engrenagem no canto superior direito abre as configurações: cor do programa (branco, cinza ou preto) e cor própria de
+cada parte (menus e barras, entrada, auxiliares, lista/resultados, fundo do 3D, barra de estado).
 
 ## Motores de análise
 - **Motor de flexibilidade próprio** (sempre instalado) — viga de Timoshenko com curva pelo fator de flexibilidade k da B31.3,
@@ -25,6 +33,10 @@ Localizar nó (Ctrl+F). Clicar num nó do 3D leva o formulário ao elemento dele
 ## Entradas
 - `.pfm` (projeto do PipeRFriM), `.C2` (modelo do CAESAR II), `.CII` (arquivo neutro), `_INPUT.TXT` (relatório de entrada do CAESAR);
 - `.pcf` (Piping Component File, de isométrico/modelo 3D) — conversão própria nas mesmas regras do PCF Interface.
+
+## Saídas
+- Arquivo › Salvar como… › "CAESAR II neutro (*.cii)": o modelo vai para o arquivo neutro do CAESAR (abre no CAESAR II).
+  O que o neutro não guarda (casos de carga, molas projetadas…) aparece como aviso em Mensagens.
 Material: banco do CAESAR instalado (se houver) ou tabela própria.
 
 ## Instalação

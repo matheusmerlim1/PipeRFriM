@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QVBoxLayout,
                                QWidget)
 
-COR_TUBO, COR_RIGIDO, COR_DEF, COR_ORIG = "#9fb3c8", "#d9822b", "#2f7bd6", "#c8c8c8"
-COR_APOIO = {"ANC": "#c0392b", "GUIA": "#8e44ad", "VERT": "#27ae60", "ROT": "#7f8c8d", "MOLA": "#d35400"}
-FUNDO = ("#3b4d70", "#05070d")                    # embaixo, em cima
-VISTAS = {"frente": ((0, 0, 1), (0, 1, 0)), "topo": ((0, 1, 0), (0, 0, -1)), "lateral": ((1, 0, 0), (0, 1, 0))}
-PASSOS_ARCO = 8                                   # pontos por trecho em arco
+COR_TUBO, COR_RIGIDO, COR_DEF, COR_ORIG = "#a7bfdb", "#b7c3cf", "#2f7bd6", "#c8c8c8"   # aço azulado, como o CAESAR
+COR_APOIO = {"ANC": "#e02020", "GUIA": "#1fa84a", "VERT": "#1fa84a", "ROT": "#1fa84a", "MOLA": "#1fa84a"}
+BRILHO = {"smooth_shading": True, "specular": 0.6, "specular_power": 25, "diffuse": 0.85, "ambient": 0.2}
+FUNDOS = {"branco": ("white", None, "black"), "cinza": ("#9a9ea4", "#d9dbde", "black"),
+          "preto": ("#1c1f24", "#000000", "white")}       # embaixo, em cima (degradê), cor do texto
+VISTAS = {"frente": ((0, 0, 1), (0, 1, 0)), "tras": ((0, 0, -1), (0, 1, 0)), "topo": ((0, 1, 0), (0, 0, -1)),
+          "baixo": ((0, -1, 0), (0, 0, 1)), "esquerda": ((-1, 0, 0), (0, 1, 0)), "lateral": ((1, 0, 0), (0, 1, 0)), "direita": ((1, 0, 0), (0, 1, 0))}
+PASSOS_ARCO = 16                                  # pontos por trecho em arco
 
 
 def _pontos_trecho(t, n=PASSOS_ARCO):
@@ -77,21 +80,25 @@ class Vista3D(QWidget):
         self.sp_escala.setToolTip("escala da deformada (0 = automática)")
         self.ck_nos = QCheckBox("Nós")
         self.ck_apoios = QCheckBox("Apoios", checked=True)
-        bt_iso = QPushButton("Isométrica")
-        for w in (QLabel("Mostrar:"), self.cb_modo, QLabel("Escala:"), self.sp_escala, self.ck_nos, self.ck_apoios,
-                  bt_iso):
+        self.ck_comp = QCheckBox("Comprimentos")
+        self.ck_tes = QCheckBox("Tês/SIF")
+        self.estilo = "solido"                       # solido | translucido | aramado | linha (como o CAESAR)
+        for w in (self.ck_nos, self.ck_apoios, self.ck_comp, self.ck_tes):
+            w.setVisible(False)                      # ligados pelos ícones da barra Exibição
+        for w in (QLabel("Mostrar:"), self.cb_modo, QLabel("Escala da deformada:"), self.sp_escala):
             h.addWidget(w)
         h.addStretch(1)
         v.addLayout(h)
         self.pl = QtInteractor(self, off_screen=fora_da_tela)
         v.addWidget(self.pl.interactor if hasattr(self.pl, "interactor") else self.pl, 1)
-        self.pl.set_background(FUNDO[0], top=FUNDO[1])      # degradê escuro, como a tela do CAESAR
+        self.cor_texto = "black"
+        self.fundo("branco")
         for w in (self.cb_modo,):
             w.currentIndexChanged.connect(lambda *_: self.desenhar())
         self.sp_escala.valueChanged.connect(lambda *_: self.desenhar())
         self.ck_nos.toggled.connect(lambda *_: self.desenhar())
-        self.ck_apoios.toggled.connect(lambda *_: self.desenhar())
-        bt_iso.clicked.connect(self.isometrica)
+        for w in (self.ck_apoios, self.ck_comp, self.ck_tes):
+            w.toggled.connect(lambda *_: self.desenhar())
         if getattr(self.pl, "iren", None) is not None:      # sem tela (testes) não há interator para clicar
             try:
                 self.pl.enable_point_picking(callback=self._clicou, show_message=False, show_point=False,
@@ -148,19 +155,25 @@ class Vista3D(QWidget):
             pl.add_mesh(orig, color=COR_ORIG, opacity=0.25, name="original")
         pct = self._pct_por_trecho() if modo == 2 and tem_res else None
         geo = geometria(self.malha, self.res.u if tem_res else None, escala, pct)
-        tubo = geo.tube(scalars="raio", absolute=True, n_sides=14)
+        tubo = geo if self.estilo == "linha" else geo.tube(scalars="raio", absolute=True, n_sides=28)
+        kw = {"linha": {"line_width": 3}, "translucido": {"opacity": 0.35},
+              "aramado": {"style": "wireframe", "line_width": 1}}.get(self.estilo, BRILHO)
         if pct is not None:
             vmax = max(100.0, max(pct.values(), default=0.0))
             pl.add_mesh(tubo, scalars="pct", cmap="jet", clim=(0.0, vmax), name="tubo",
-                        scalar_bar_args={"title": "% do admissível", "vertical": True, "fmt": "%.0f"})
+                        scalar_bar_args={"title": "% do admissível", "vertical": True, "fmt": "%.0f"}, **kw)
             self._marcar_pior()
         else:
             cor = COR_DEF if modo == 1 and tem_res else COR_TUBO
             pl.add_mesh(tubo, scalars="rigido", cmap=[cor, COR_RIGIDO], clim=(0, 1), show_scalar_bar=False,
-                        name="tubo", smooth_shading=True)
+                        name="tubo", **kw)
         pos = self._posicoes(escala)
         if self.ck_apoios.isChecked():
             self._apoios(pos)
+        if self.ck_comp.isChecked():
+            self._comprimentos(pos)
+        if self.ck_tes.isChecked():
+            self._tes(pos)
         if self.ck_nos.isChecked():
             nos = [n for n in sorted(pos) if n > 0]
             pl.add_point_labels(np.array([pos[n] for n in nos]), [str(n) for n in nos], font_size=10,
@@ -172,7 +185,8 @@ class Vista3D(QWidget):
             pl.add_point_labels(np.array([pos[self._escolhido]]), [f"nó {self._escolhido}"], font_size=12,
                                 name="rotulo_escolhido", always_visible=True)
         try:
-            pl.add_axes(xlabel="X", ylabel="Y", zlabel="Z")
+            pl.add_axes(xlabel="X", ylabel="Y", zlabel="Z", color=self.cor_texto,       # cores do CAESAR
+                        x_color="#1f3fd1", y_color="#1fa84a", z_color="#e02020")
         except Exception:  # noqa: BLE001  (sem interator: sem eixos)
             pass
         if reset:
@@ -191,38 +205,76 @@ class Vista3D(QWidget):
         P = np.array(list(self.malha.pos.values()))
         return float(np.linalg.norm(P.max(0) - P.min(0))) or 1.0
 
+    def _raio_no(self):
+        """raio externo do tubo em cada nó (o maior dos elementos que chegam nele)"""
+        r = {}
+        for e in self.mod.elementos:
+            for n in (e.de, e.para):
+                r[n] = max(r.get(n, 0.0), e.od / 2)
+        return r
+
+    def _eixo_no(self, no):
+        e = next((x for x in self.mod.elementos if no in (x.de, x.para) and np.linalg.norm(x.d) > 0), None)
+        d = np.asarray(e.d, float) if e is not None else np.array([1.0, 0, 0])
+        return d / (np.linalg.norm(d) or 1.0)
+
     def _apoios(self, pos):
+        """símbolos como os do CAESAR: ancoragem = bloco vermelho em volta do tubo; restrições = setas verdes
+        encostadas na parede do tubo (+Y por baixo; Y, guia e X/Z dos dois lados; limite ao longo do eixo);
+        mola = hélice verde acima do tubo"""
         import pyvista as pv
-        L = self._tamanho() * 0.025
-        grupos = {}
+        R = self._raio_no()
+        grupos, rotulos = {}, []
         for r in self.mod.restricoes:
             if r.no not in pos:
                 continue
             p = pos[r.no]
+            a = max(R.get(r.no, 50.0), self._tamanho() * 0.006)       # raio do tubo (com piso p/ tubos finos)
             k = tipo_apoio(r.tipo)
+            t = r.tipo.upper().lstrip("+")
+            gs = []
             if k == "ANC":
-                g = pv.Cube(center=p, x_length=L, y_length=L, z_length=L)
-            elif k == "MOLA":                                # mola: hélice vertical acima do tubo
-                z = np.linspace(0, 2.2 * L, 120)
-                a = z / (2.2 * L) * 6 * 2 * np.pi
-                pts = np.c_[0.35 * L * np.cos(a), 0.6 * L + z, 0.35 * L * np.sin(a)] + p
-                g = pv.Spline(pts, 240).tube(radius=0.05 * L)
-            elif k == "VERT":
-                d = np.array([0.0, 1.0, 0.0])
-                g = pv.Arrow(start=p - d * 1.6 * L, direction=d, scale=1.2 * L)
-            elif k == "GUIA":
-                d = np.array(r.cos, float) if np.linalg.norm(r.cos) > 1e-9 else \
-                    {"X": np.array([1.0, 0, 0]), "Z": np.array([0, 0, 1.0])}.get(r.tipo.lstrip("+-").upper(),
-                                                                                    np.array([1.0, 0, 0]))
-                d = d / np.linalg.norm(d)
-                g = pv.Arrow(start=p - d * 1.4 * L, direction=d, scale=L).merge(
-                    pv.Arrow(start=p + d * 1.4 * L, direction=-d, scale=L))
+                eixo = self._eixo_no(r.no)
+                gs.append(pv.Cylinder(center=p, direction=eixo, radius=1.6 * a, height=1.6 * a, resolution=4))
+            elif k == "MOLA":
+                z = np.linspace(0, 3 * a, 120)
+                ang = z / (3 * a) * 6 * 2 * np.pi
+                pts = np.c_[0.6 * a * np.cos(ang), 1.3 * a + z, 0.6 * a * np.sin(ang)] + p
+                gs.append(pv.Spline(pts, 240).tube(radius=0.08 * a))
             else:
-                g = pv.Sphere(radius=0.4 * L, center=p)
-            grupos.setdefault(k, []).append(g)
+                if k == "VERT":
+                    dirs = [np.array([0.0, 1.0, 0])] + ([np.array([0.0, -1.0, 0])] if not r.tipo.startswith(("+", "-"))
+                                                        else [])
+                    if r.tipo.startswith("-"):
+                        dirs = [np.array([0.0, -1.0, 0])]
+                elif t == "LIM":                                     # batente axial: dois cones no eixo
+                    eixo = self._eixo_no(r.no)
+                    for s_ in (1, -1):
+                        gs.append(pv.Cone(center=p - s_ * eixo * 1.1 * a, direction=s_ * eixo, height=1.6 * a,
+                                          radius=1.5 * a, resolution=24))
+                    dirs = []
+                elif k == "GUIA":
+                    d = np.array(r.cos, float) if np.linalg.norm(r.cos) > 1e-9 else \
+                        {"X": np.array([1.0, 0, 0]), "Z": np.array([0, 0, 1.0])}.get(t, np.array([1.0, 0, 0]))
+                    d = d / np.linalg.norm(d)
+                    dirs = [d, -d] if not r.tipo.startswith(("+", "-")) else [d if r.tipo[0] == "+" else -d]
+                else:                                                # rotação: anel verde
+                    gs.append(pv.Disc(center=p, normal=self._eixo_no(r.no), inner=1.05 * a, outer=1.35 * a, c_res=24))
+                    dirs = []
+                for d in dirs:                                       # seta de fora, ponta na parede do tubo
+                    gs.append(pv.Arrow(start=p - d * (a + 2.8 * a), direction=d, scale=2.8 * a,
+                                       tip_length=0.42, tip_radius=0.22, shaft_radius=0.07, tip_resolution=24))
+            rotulos.append((p + np.array([0.0, 1.0, 0.0]) * 2.6 * a, r.tipo))
+            grupos.setdefault(k, []).extend(gs)
         for k, gs in grupos.items():
-            m = gs[0].merge(gs[1:]) if len(gs) > 1 else gs[0]
-            self.pl.add_mesh(m, color=COR_APOIO[k], name=f"apoios_{k}")
+            if gs:
+                m = gs[0].merge(gs[1:]) if len(gs) > 1 else gs[0]
+                self.pl.add_mesh(m, color=COR_APOIO[k], name=f"apoios_{k}", smooth_shading=k != "ANC",
+                                 specular=0.4)
+        if rotulos:                                          # tipo da restrição em verde, como o CAESAR
+            self.pl.add_point_labels(np.array([q for q, _ in rotulos]), [t for _, t in rotulos], font_size=9,
+                                     text_color="#1a8f3c", shape=None, show_points=False, name="rotulos_apoios",
+                                     always_visible=True)
 
     def _marcar_pior(self):
         v = [t for t in self.tensoes or [] if t.admissivel]
@@ -239,10 +291,19 @@ class Vista3D(QWidget):
         self.pl.camera.up = (0.0, 1.0, 0.0)               # Y para cima, como o CAESAR
         self.pl.reset_camera()
 
+    def fundo(self, nome):
+        baixo, cima, self.cor_texto = FUNDOS.get(nome, FUNDOS["branco"])
+        self.pl.set_background(baixo, top=cima)
+        if self.malha is not None:
+            self.desenhar()
+
     def vista(self, nome):
-        """iso / frente (olhando −Z) / topo (de cima, Y para baixo na tela) / lateral (olhando −X)"""
+        """iso / frente (olhando −Z) / topo (de cima, Y para baixo na tela) / lateral (olhando −X) / enquadrar"""
         if nome == "iso":
             return self.isometrica()
+        if nome == "enquadrar":
+            self.pl.reset_camera(); self.pl.render()
+            return
         d, up = VISTAS[nome]
         cam = self.pl.camera
         f = np.array(cam.focal_point, float)
@@ -250,6 +311,42 @@ class Vista3D(QWidget):
         cam.up = up
         self.pl.reset_camera()
         self.pl.render()
+
+    def zoom(self, fator):
+        self.pl.camera.zoom(fator)
+        self.pl.render()
+
+    def mudar_estilo(self, estilo):
+        self.estilo = estilo
+        self.desenhar()
+
+    def mouse(self, modo):
+        """orbitar (botão esquerdo gira) ou mover (botão esquerdo arrasta o modelo)"""
+        try:
+            if modo == "mover":
+                self.pl.enable_custom_trackball_style(left="pan", middle="rotate", right="dolly", shift_left="rotate")
+            else:
+                self.pl.enable_trackball_style()
+        except Exception:  # noqa: BLE001  (sem interator: nada a mudar)
+            pass
+        self.modo_mouse = modo
+
+    def _comprimentos(self, pos):
+        pts, txt = [], []
+        for e in self.mod.elementos:
+            if e.de in pos and e.para in pos and e.L > 0:
+                pts.append((pos[e.de] + pos[e.para]) / 2)
+                txt.append(f"{e.L:.0f}")
+        if pts:
+            self.pl.add_point_labels(np.array(pts), txt, font_size=9, point_size=1, shape_opacity=0.3,
+                                     text_color="#1f5fa8", name="comprimentos", always_visible=True)
+
+    def _tes(self, pos):
+        import pyvista as pv
+        r = self._tamanho() * 0.01
+        gs = [pv.Sphere(radius=r, center=pos[t.no]) for t in self.mod.intersecoes if t.no in pos]
+        if gs:
+            self.pl.add_mesh(gs[0].merge(gs[1:]) if len(gs) > 1 else gs[0], color="#8e44ad", name="tes")
 
     def _clicou(self, ponto, *_):
         if self.malha is None or ponto is None:

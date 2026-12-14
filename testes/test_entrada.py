@@ -14,9 +14,7 @@ def _app():
 
 
 def _restricao(ent, linha, no, tipo):
-    t = ent.q["rest"].t
-    t.setItem(linha, 0, QtW.QTableWidgetItem(str(no)))
-    t.cellWidget(linha, 1).setCurrentText(tipo)
+    ent.q["rest"].definir(linha, no, tipo)
 
 
 def _digitar(campo, txt):

@@ -40,6 +40,7 @@ def _limpo(x):
 
 def para_dict(mod: Modelo) -> dict:
     d = {"formato": "PipeRFriM", "versao": VERSAO, "nome": mod.nome, "t_ambiente": mod.t_ambiente,
+         "notas": mod.notas, "incremento": mod.incremento,
          "coords": {str(k): _limpo(v) for k, v in mod.coords.items()},
          "elementos": [_limpo(asdict(e)) for e in mod.elementos],
          "restricoes": [_limpo(asdict(r)) for r in mod.restricoes],
@@ -60,7 +61,8 @@ def de_dict(d: dict) -> Modelo:
         raise ValueError("não é um projeto do PipeRFriM")
     if d.get("versao", 1) > VERSAO:
         raise ValueError(f"projeto de versão mais nova ({d['versao']}) — atualize o programa")
-    mod = Modelo(nome=d.get("nome", ""), t_ambiente=d.get("t_ambiente", 21.11))
+    mod = Modelo(nome=d.get("nome", ""), t_ambiente=d.get("t_ambiente", 21.11), notas=d.get("notas", ""),
+                 incremento=int(d.get("incremento", INCREMENTO)))
     mod.coords = {int(k): np.array(v, float) for k, v in d.get("coords", {}).items()}
     for e in d.get("elementos", []):
         e = _so_campos(Elemento, e)
@@ -116,9 +118,10 @@ def continuar(mod: Modelo, i: int | None = None) -> int:
     i = len(mod.elementos) - 1 if i is None else i
     a = mod.elementos[i]
     usados = {n for e in mod.elementos for n in (e.de, e.para)}
-    para = a.para + INCREMENTO
+    passo = getattr(mod, "incremento", INCREMENTO) or INCREMENTO
+    para = a.para + passo
     while para in usados:
-        para += INCREMENTO
+        para += passo
     e = copy.deepcopy(a)
     e.de, e.para, e.d = a.para, para, np.zeros(3)
     e.curva, e.rigido, e.nome, e.sif_ptr = None, None, "", 0

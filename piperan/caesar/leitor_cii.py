@@ -5,7 +5,7 @@ Layout conferido no caso_a (14/dez/2026) contra o MC_INPUT.TXT da mesma análise
             [9-17] T1..T9 [18-26] P1..P9 [27] E [28] ν [29] dens. tubo (0 = do banco de materiais) [30] dens. isolamento
             [31] dens. fluido [35] P hidrostática; depois linhas de inteiros: nome do elemento ("n texto"), nº da linha,
             "-1 -1" e 15 ponteiros (6+6+3): BEND RIGID EXPJT RESTRANT DISPLMNT FORCMNT / UNIFORM WIND OFFSETS ALLOWBLS
-            SIF&TEES REDUCERS / FLANGES EQUIPMNT ?.
+            SIF&TEES ? / REDUCERS FLANGES EQUIPMNT (ver cii_layout.py; demais seções em leitor_cii_aux.py).
   BEND      14 reais (3 linhas): [0] raio [1] tipo [2,3] ângulo1/nó1 [4,5] ângulo2/nó2 [6,7] ângulo3/nó3 [8] gomos
             [9] espessura da conexão [10] fator k — ângulo −2,0202 = 'M'.
   RIGID     1 linha: [0] peso [1] tipo.
@@ -23,8 +23,9 @@ import re
 import numpy as np
 
 from .. import leitor_entrada as LE
-from ..modelo import Admissivel, Curva, Elemento, Intersecao, Modelo, Restricao
+from ..modelo import Curva, Elemento, Intersecao, Modelo, Restricao
 from . import cmat
+from . import leitor_cii_aux as AUX
 from .neutro import RE_REAL, Neutro, reais
 
 RIGIDA_N_CM = 1.751268e12
@@ -88,13 +89,19 @@ def ler(caminho) -> Modelo:
     els = nz.elementos()
     mats, mod.t_ambiente = _miscel(nz, len(els))
     linha_atual = ""
+    ptrs = []
     for q, (k, v, _) in enumerate(els):
         nome, linha, ptr = _inteiros_elemento(nz, k, j_el)
         linha_atual = linha or linha_atual
         mod.nome = mod.nome or linha_atual
         mat_no = mats[q] if q < len(mats) else 0
-        r = cmat.material(numero=mat_no) if mat_no and cmat.disponivel() else None
-        rb = cmat.material(numero=mat_no, codigo=cmat.CODIGO_B313) if r else None
+        r = rb = None
+        if mat_no and cmat.disponivel():
+            try:                                  # material do job (fora do cmat.BIN): E/ν/densidade vêm do arquivo
+                r = cmat.material(numero=mat_no)
+                rb = cmat.material(numero=mat_no, codigo=cmat.CODIGO_B313)
+            except KeyError:
+                r = rb = None
         e = Elemento(de=int(v[0]), para=int(v[1]), d=np.array(v[2:5]) * u["L"], od=v[5] * u["D"], t=v[6] * u["t"],
                      t_isol=v[7] * u["t"], corrosao=v[8] * u["t"], T=list(v[9:18]),
                      P=[p * u["P"] for p in v[18:27]], P_hidro=v[35] * u["P"],
@@ -121,14 +128,16 @@ def ler(caminho) -> Modelo:
             e.rigido = rigidos[pr - 1][0] * u["F"]
         e.sif_ptr, e.aloc_ptr = ps, pa
         mod.elementos.append(e)
+        ptrs.append(ptr)
     atual = 0
     for e in mod.elementos:                       # ALLOW_PTR só aparece onde muda
         atual = e.aloc_ptr or atual
         e.aloc_ptr = atual
-    for p in {e.aloc_ptr for e in mod.elementos if e.aloc_ptr}:
-        mod.admissiveis[p] = {c: Admissivel() for c in range(1, 10)}   # Sh do banco (registro B31.3)
+    u.update(AUX.unidades_extra(nz))
+    AUX.admissiveis(nz, mod, u)                   # Sc/Sh 0 = do banco (registro B31.3)
     _restricoes(nz, mod, u)
     _tes(nz, mod, u)
+    AUX.aplicar(nz, mod, ptrs, u)                 # uniformes, reduções, juntas, forças, deslocamentos
     i, j = nz.secao("COORDS")
     for l in nz.L[i + 1:j]:
         m = re.match(r"^\s*(\d+)((?:\s*-?\d\.\d+E[+-]\d+){3})\s*$", l)
@@ -147,9 +156,10 @@ def _restricoes(nz, mod, u):
             raise ValueError(f"tipo de restrição {int(a[1])} no nó {int(a[0])} não suportado")
         tag = nz.L[k + 2].strip().split(None, 1)
         rig = a[2]
+        tipo = LE.TIPO_RESTRICAO[int(a[1])]
         mod.restricoes.append(Restricao(
-            no=int(a[0]), tipo=LE.TIPO_RESTRICAO[int(a[1])],
-            rigidez=None if rig <= 0 or rig >= RIGIDA_N_CM * 0.999 else rig * u["K"],
+            no=int(a[0]), tipo=tipo,
+            rigidez=None if rig <= 0 or rig >= RIGIDA_N_CM * 0.999 else rig * u["KROT" if tipo[0] == "R" else "K"],
             folga=max(a[3], 0.0) * u["L"], atrito=max(a[4], 0.0), cnode=int(max(a[5], 0)),
             cos=tuple(b[:3]), tag=tag[1] if len(tag) == 2 else ""))
 

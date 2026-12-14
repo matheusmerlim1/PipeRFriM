@@ -2,6 +2,7 @@
 o instalador o baixa do site oficial se o usuário marcar) e o pacote do release, dist/PipeRFriM-windows.zip + .sha256,
 que o instalador baixa. uso: python -P ferramentas/gerar_exe.py  (antes: python -P ferramentas/gerar_instalador.py)"""
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,8 @@ if em_uso(Path(DIST) / NOME / f"{NOME}.exe"):
 cmd = [sys.executable, "-P", "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", DIST,
        "--workpath", str(RAIZ / "build"), "--specpath", str(RAIZ / "build"), "--windowed", "--onedir", "--name", NOME,
        "--collect-submodules", "vtkmodules", "--collect-data", "pyvista",          # vista 3D
+       "--icon", str(RAIZ / "interface" / "recursos" / "piperfrim.ico"),
+       "--add-data", f"{RAIZ / 'interface' / 'recursos'}{os.pathsep}interface/recursos",   # logotipo da janela
        "--exclude-module", "tkinter", "--exclude-module", "IPython", "--exclude-module", "jupyter",
        "--exclude-module", "PyQt5", "--exclude-module", "PyQt6", "--exclude-module", "pytest",
        str(RAIZ / "PipeRFriM.py")]

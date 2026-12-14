@@ -133,6 +133,8 @@ class Modelo:
     forcas: dict = field(default_factory=dict)   # nó -> [None ou (6,) FX FY FZ (N) MX MY MZ (N·mm)] × 9 (F1..F9)
     nome: str = ""
     t_ambiente: float = 21.11                    # °C (70 °F, padrão do CAESAR)
+    notas: str = ""                              # notas do projeto (página de título)
+    incremento: int = 10                         # passo dos nós novos (Continuar)
 
     def nos(self) -> dict:
         """nó -> posição do VÉRTICE (soma de ΔX/ΔY/ΔZ a partir dos pontos iniciais), propagando pela conectividade"""

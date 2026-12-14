@@ -54,7 +54,22 @@ def flexibilidade_curva(el) -> float:
     T = c.t_conexao or el.t
     r2 = (el.od - T) / 2
     h = T * c.raio / r2 ** 2
-    return max(1.65 / h, 1.0)
+    return max(1.65 / h / pressao_curva(el)[0], 1.0)
+
+
+def pressao_curva(el) -> tuple[float, float]:
+    """B31.3 Apêndice D, Nota 7 (curva de parede fina): k ÷ [1 + 6(P/Ej)(r2/T)^(7/3)(R/r2)^(1/3)] e
+    i ÷ [1 + 3,25(P/Ej)(r2/T)^(5/2)(R/r2)^(2/3)], com P = a maior de P1…P9 e Ej = E a frio (como o CAESAR:
+    os SIF não mudam de caso para caso). Gomos: sem correção. Devolve (divisor de k, divisor do SIF)."""
+    c = el.curva
+    P = max((p for p in el.P if p), default=0.0)
+    if c is None or c.gomos or P <= 0 or not el.E:
+        return 1.0, 1.0
+    T = c.t_conexao or el.t
+    r2 = (el.od - T) / 2
+    x = P / el.E
+    return (1 + 6 * x * (r2 / T) ** (7 / 3) * (c.raio / r2) ** (1 / 3),
+            1 + 3.25 * x * (r2 / T) ** 2.5 * (c.raio / r2) ** (2 / 3))
 
 
 def _unit(v):

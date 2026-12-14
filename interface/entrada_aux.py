@@ -6,11 +6,11 @@ Unidades na tela: mm, N, N·m, °, kPa, MPa; o Modelo guarda mm, N, N·mm, rad, 
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from piperan.modelo import Admissivel, Curva, Intersecao, Restricao
+from piperan.modelo import Curva, Intersecao, Restricao
 
 TIPOS_RESTRICAO = ["ANC", "+Y", "-Y", "Y", "X", "+X", "-X", "Z", "+Z", "-Z", "GUI", "LIM", "RX", "RY", "RZ"]
 TIPOS_TE = [(3, "Tê forjado (B16.9)"), (1, "Reforçado (com pad)"), (2, "Sem reforço"), (4, "Sweepolet"),
@@ -140,46 +140,6 @@ class QuadroRigido(Quadro):
         e.rigido = num(self.peso.text()) or 0.0
 
 
-class QuadroRestricoes(Quadro):
-    COLS = ["Nó", "Tipo", "Rigidez (N/mm; vazio = rígida)", "Folga (mm)", "μ", "Tag"]
-
-    def __init__(self):
-        super().__init__("Restrições")
-        v = QVBoxLayout(self)
-        self.t = self._tabela(4, self.COLS)
-        for i in range(4):
-            cb = QComboBox(); cb.addItems([""] + TIPOS_RESTRICAO)
-            cb.currentIndexChanged.connect(self._avisar)
-            self.t.setCellWidget(i, 1, cb)
-        v.addWidget(self.t)
-        v.addWidget(QLabel("GUI = guia (⟂ ao tubo, horizontal); LIM = batente axial; +Y = apoio por baixo."))
-
-    def carregar(self, rs, no_padrao):
-        self.carregando = True
-        for i in range(4):
-            r = rs[i] if i < len(rs) else None
-            self._por(self.t, i, 0, r.no if r else None)
-            self.t.cellWidget(i, 1).setCurrentText(r.tipo if r else "")
-            self._por(self.t, i, 2, r.rigidez if r and r.rigidez else None)
-            self._por(self.t, i, 3, r.folga if r and r.folga else None)
-            self._por(self.t, i, 4, r.atrito if r and r.atrito else None)
-            self.t.setItem(i, 5, QTableWidgetItem(r.tag if r else ""))
-        self.no_padrao = no_padrao
-        self.carregando = False
-
-    def gravar(self) -> list:
-        out = []
-        for i in range(4):
-            tipo = self.t.cellWidget(i, 1).currentText()
-            if not tipo:
-                continue
-            no = self._cel(self.t, i, 0) or self.no_padrao
-            tag = self.t.item(i, 5).text() if self.t.item(i, 5) else ""
-            out.append(Restricao(int(no), tipo, rigidez=self._cel(self.t, i, 2), folga=self._cel(self.t, i, 3) or 0.0,
-                                 atrito=self._cel(self.t, i, 4) or 0.0, tag=tag))
-        return out
-
-
 class _QuadroVetores(Quadro):
     """nó + tabela de 9 vetores (F1..F9 / D1..D9) × 6 graus de liberdade"""
 
@@ -305,35 +265,10 @@ class QuadroSIF(Quadro):
                                           num(self.i_out.text()), num(self.pad.text()) or 0.0))
 
 
-class QuadroAdmissiveis(Quadro):
-    def __init__(self):
-        super().__init__("Admissíveis B31.3 (vazio = do banco de materiais)")
-        f = QFormLayout(self)
-        self.sc = self._linha()
-        f.addRow("Sc (MPa)", self.sc)
-        self.sh = []
-        for i in range(9):
-            w = self._linha(); self.sh.append(w)
-            f.addRow(f"Sh{i + 1} (MPa)", w)
-        self.f = self._linha()
-        f.addRow("f (fadiga, vazio = 1,0)", self.f)
-
-    def carregar(self, mod, e):
-        self.carregando = True
-        por_t = mod.admissiveis.get(e.aloc_ptr, {})          # {nº da temperatura: Admissivel com Sh[0] = Sh dela}
-        a = next(iter(por_t.values()), None)
-        self.sc.setText(fmt(a.Sc if a else None))
-        for i, w in enumerate(self.sh):
-            x = por_t.get(i + 1)
-            w.setText(fmt(x.Sh[0] if x and x.Sh else None))
-        self.f.setText(fmt(a.f if a else None))
-        self.carregando = False
-
-    def gravar(self, mod, e):
-        sh = [num(w.text()) for w in self.sh]
-        if num(self.sc.text()) is None and all(v is None for v in sh):
-            return
-        if not e.aloc_ptr:
-            e.aloc_ptr = max(mod.admissiveis, default=0) + 1
-        sc, f = num(self.sc.text()), num(self.f.text())
-        mod.admissiveis[e.aloc_ptr] = {i + 1: Admissivel(sc, [v] + [None] * 8, f) for i, v in enumerate(sh) if v is not None}
+def _form(pai):
+    """formulário com folga entre rótulo e campo (rótulo à direita, como o CAESAR)"""
+    f = QFormLayout(pai) if pai is not None else QFormLayout()
+    f.setHorizontalSpacing(12)
+    f.setVerticalSpacing(6)
+    f.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    return f
