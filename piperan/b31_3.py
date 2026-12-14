@@ -1,0 +1,137 @@
+"""Tensões pela ASME B31.3 (como o CAESAR II calcula — conferido no caso_a, caso 7 SUS W+P2):
+
+SUSTENTADA (SL), seção CORROÍDA (t − corrosão):
+  Sa = N/A_c + P·d_c²/(D² − d_c²)       (N > 0 tração; d_c = D − 2 t_c)
+  Sb = √((ii·Mi)² + (io·Mo)²) / Z_c      St = it·Mt / (2·Z_c)
+  SL = √((|Sa| + Sb)² + (2·St)²)         admissível Sh
+EXPANSÃO (SE, faixa entre dois estados), seção NOMINAL — eq. (17):
+  SE = √((|Sa| + Sb)² + (2·St)²), Sa = ia·|ΔN|/A          admissível SA = f(1,25 Sc + 0,25 Sh) [+ (Sh − SL)]
+CIRCUNFERENCIAL (informativa): P·d_c / (2 t_c).
+OCASIONAL: SL + ocasional ≤ 1,33 Sh (verificação no caso OCC combinado).
+
+SIF (Tabela D300 da B31.3-2018; o CAESAR 14 com a B31.3-2022 usa a B31J nos tês — pendente obter a norma):
+  curva: h = T·R/r2², k = 1,65/h, ii = 0,9/h^(2/3), io = 0,75/h^(2/3)  (≥ 1; só nos trechos do ARCO)
+  tê forjado B16.9 (tipo 3) / inserto contorno: h = 3,1·T/r2;  sem reforço (2): h = T/r2;
+  io = 0,9/h^(2/3), ii = 0,75·io + 0,25; SIF informado no modelo tem prioridade.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .elementos import Secao
+
+
+@dataclass
+class TensaoPonta:
+    trecho: int
+    no: int
+    axial: float
+    flexao: float
+    torcao: float
+    circ: float
+    sif_in: float
+    sif_out: float
+    codigo: float
+    admissivel: float | None = None
+
+    @property
+    def pct(self):
+        return 100 * self.codigo / self.admissivel if self.admissivel else None
+
+
+def sif_curva(el):
+    c = el.curva
+    T = c.t_conexao or el.t
+    r2 = (el.od - T) / 2
+    h = T * c.raio / r2 ** 2
+    return max(0.9 / h ** (2 / 3), 1.0), max(0.75 / h ** (2 / 3), 1.0)
+
+
+def sif_te(tipo, el, sif_in=None, sif_out=None):
+    """(ii, io) do tê no nó, para os trechos do cabeçalho e do ramal"""
+    if sif_in and sif_out:
+        return sif_in, sif_out
+    T, r2 = el.t, (el.od - el.t) / 2
+    h = {3: 3.1 * T / r2, 2: T / r2}.get(tipo)
+    if h is None:
+        return 1.0, 1.0
+    io = max(0.9 / h ** (2 / 3), 1.0)
+    ii = max(0.75 * io + 0.25, 1.0)
+    return sif_in or ii, sif_out or io
+
+
+def _eixos_ponta(trecho, na_ponta_b):
+    s = trecho.geo.L if na_ponta_b else 0.0
+    return trecho.geo.ponto(s)[1]                      # linhas t, n, b
+
+
+class Tensoes:
+    def __init__(self, analise):
+        self.an = analise
+        self.mod = analise.mod
+        self.tes = {i.no: i for i in self.mod.intersecoes}
+        self.plano_te = self._planos_tes()
+
+    def _planos_tes(self):
+        """normal do plano de cada tê (cabeçalho × ramal), pelas direções dos trechos que chegam ao nó"""
+        out = {}
+        for no in self.tes:
+            dirs = []
+            for t in self.an.malha.trechos:
+                if t.a == no:
+                    dirs.append(t.geo.ponto(0.0)[1][0])
+                elif t.b == no:
+                    dirs.append(-t.geo.ponto(t.geo.L)[1][0])
+            n = np.zeros(3)
+            for i in range(len(dirs)):
+                for j in range(i + 1, len(dirs)):
+                    c = np.cross(dirs[i], dirs[j])
+                    if np.linalg.norm(c) > np.linalg.norm(n):
+                        n = c
+            out[no] = n / np.linalg.norm(n) if np.linalg.norm(n) > 1e-9 else None
+        return out
+
+    def _sifs(self, t, no, eixos):
+        """(ii, io, eixo do momento 'no plano') na ponta do trecho t junto ao nó"""
+        if t.el.rigido is not None:
+            return 1.0, 1.0, None
+        if t.curva:
+            ii, io = sif_curva(t.el)
+            return ii, io, eixos[2]                       # no plano da curva = momento em torno da binormal
+        if no in self.tes:
+            te = self.tes[no]
+            ii, io = sif_te(te.tipo, t.el, te.sif_in, te.sif_out)
+            return ii, io, self.plano_te.get(no)
+        return 1.0, 1.0, None
+
+    def ponta(self, i, b, esf, P=0.0, corroida=True, faixa=False):
+        """tensões na ponta a (b=False) ou b (b=True) do trecho i; esf = (12,) forças dos nós sobre o elemento"""
+        t = self.an.malha.trechos[i]
+        el = t.el
+        no = t.b if b else t.a
+        eixos = _eixos_ponta(t, b)
+        f = esf[6:12] if b else -esf[0:6]                  # esforço INTERNO na seção, convenção da ponta b
+        F, M = eixos @ f[:3], eixos @ f[3:]
+        tc = el.t - (el.corrosao if corroida else 0.0)
+        sec = Secao(el.od, max(tc, 1e-6))
+        ii, io, eixo_in = self._sifs(t, no, eixos)
+        Mg = f[3:]
+        Mt = float(M[0])
+        Mb = Mg - Mt * eixos[0]
+        if eixo_in is not None:
+            e_in = eixo_in - (eixo_in @ eixos[0]) * eixos[0]
+            e_in = e_in / np.linalg.norm(e_in) if np.linalg.norm(e_in) > 1e-9 else eixos[2]
+            Mi = float(Mb @ e_in)
+            Mo = float(np.linalg.norm(Mb - Mi * e_in))
+        else:
+            Mi, Mo = float(np.linalg.norm(Mb)), 0.0
+        Sb = np.hypot(ii * Mi, io * Mo) / sec.Z
+        St = abs(Mt) / (2 * sec.Z)
+        dc = sec.di
+        Sp = P * dc ** 2 / (el.od ** 2 - dc ** 2) if P else 0.0
+        Sa = (abs(F[0]) if faixa else F[0]) / sec.A + Sp
+        codigo = float(np.hypot(abs(Sa) + Sb, 2 * St))
+        circ = P * dc / (2 * tc) if P and tc > 0 else 0.0
+        return TensaoPonta(i, no, float(Sa), float(Sb), float(St), float(circ), ii, io, codigo)

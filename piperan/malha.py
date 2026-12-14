@@ -1,0 +1,144 @@
+"""Modelo (elementos do CAESAR) → malha de trechos para o solver.
+
+Regras do CAESAR para a geometria:
+- ΔX/ΔY/ΔZ de cada elemento leva ao VÉRTICE do nó TO;
+- elemento com CURVA: o trecho reto vai do nó FROM até a tangência de entrada (nó de ângulo 0, se houver), segue o
+  arco até a tangência de saída, onde FICA o nó TO; o próximo elemento sai do nó TO (posição física);
+- nós intermediários da curva: ângulo em graus medido a partir da tangência de entrada; 'M' = meio do arco;
+- rígido: mesmo eixo, rigidez muito maior, peso dado (+ fluido).
+Cada trecho guarda o elemento de origem para o cálculo de tensões (SIF, espessuras, pressões).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .elementos import Geometria, Secao
+from .modelo import G, Modelo
+
+FATOR_RIGIDO = 1.0e3       # rígido = 1000 × a rigidez do tubo com o mesmo diâmetro/parede
+
+
+@dataclass
+class Trecho:
+    a: int                 # nó inicial (número do CAESAR ou auxiliar negativo)
+    b: int
+    geo: Geometria
+    el: object             # Elemento de origem
+    indice: int            # índice do elemento no modelo
+    curva: bool = False
+    k_flex: float = 1.0
+    fator: float = 1.0     # rigidez (rígido = FATOR_RIGIDO)
+
+
+@dataclass
+class Malha:
+    pos: dict = field(default_factory=dict)       # nó -> posição física
+    trechos: list = field(default_factory=list)
+    avisos: list = field(default_factory=list)
+    curvas: dict = field(default_factory=dict)    # nó -> (índice do elemento da curva) — nós em curvas (SIF)
+
+
+def flexibilidade_curva(el) -> float:
+    """B31.3 (Apêndice D / B31J): h = T·R/r2², k = 1,65/h (≥ 1); T = espessura da conexão ou parede nominal"""
+    c = el.curva
+    if c.k_fator:
+        return c.k_fator
+    T = c.t_conexao or el.t
+    r2 = (el.od - T) / 2
+    h = T * c.raio / r2 ** 2
+    return max(1.65 / h, 1.0)
+
+
+def _unit(v):
+    n = np.linalg.norm(v)
+    return v / n if n > 1e-12 else v * 0
+
+
+def montar(mod: Modelo) -> Malha:
+    m = Malha()
+    V = mod.nos()                                   # vértices
+    els = mod.elementos
+    saida = {}                                      # nó -> 1º elemento que sai dele
+    for i, e in enumerate(els):
+        saida.setdefault(e.de, i)
+    fis = dict(V)
+    geo_curva = {}
+    for i, e in enumerate(els):
+        if not e.curva:
+            continue
+        j = saida.get(e.para)
+        if j is None:
+            m.avisos.append(f"curva {e.de}-{e.para} sem elemento seguinte: tratada como reta")
+            continue
+        u_in, u_out = _unit(e.d), _unit(els[j].d)
+        th = float(np.arccos(np.clip(u_in @ u_out, -1, 1)))
+        if th < 1e-6:
+            m.avisos.append(f"curva {e.de}-{e.para} com ângulo zero: tratada como reta")
+            continue
+        R = e.curva.raio
+        T = R * np.tan(th / 2)
+        Vb = V[e.para]
+        N, F = Vb - u_in * T, Vb + u_out * T
+        if T > np.linalg.norm(e.d) + 1e-6:
+            m.avisos.append(f"curva {e.de}-{e.para}: tangente {T:.1f} mm maior que o elemento")
+        centro = N + R * _unit(u_out - u_in * (u_in @ u_out))
+        geo_curva[i] = (N, F, centro, np.cross(u_in, u_out), th)
+        fis[e.para] = F
+    m.pos = fis
+    aux = [0]
+
+    def novo(p):
+        aux[0] -= 1
+        m.pos[aux[0]] = p
+        return aux[0]
+
+    for i, e in enumerate(els):
+        fator = FATOR_RIGIDO if e.rigido is not None else 1.0
+        if i not in geo_curva:
+            m.trechos.append(Trecho(e.de, e.para, Geometria(fis[e.de], fis[e.para]), e, i, fator=fator))
+            continue
+        N, F, c, w, th = geo_curva[i]
+        R = e.curva.raio
+        pontos = {0.0: None}
+        for no, ang in e.curva.nos:
+            a = th / 2 if ang == "M" else np.radians(float(ang))
+            pontos[round(a, 9)] = no
+        pontos[round(th, 9)] = e.para
+        angs = sorted(pontos)
+        ini = e.de
+        if np.linalg.norm(N - fis[e.de]) > 1e-6:
+            n0 = pontos[angs[0]] if pontos[angs[0]] is not None else novo(N)
+            m.pos[n0] = N
+            m.trechos.append(Trecho(e.de, n0, Geometria(fis[e.de], N), e, i, fator=fator))
+            ini = n0
+        elif pontos[angs[0]] is not None:
+            m.avisos.append(f"nó {pontos[angs[0]]} coincide com {e.de} (curva sem trecho reto)")
+        k = flexibilidade_curva(e)
+        u0 = _unit(N - c)
+        v0 = np.cross(_unit(w), u0)
+        ant = ini
+        for a in angs[1:]:
+            no = pontos[a]
+            p = c + R * (np.cos(a) * u0 + np.sin(a) * v0)
+            if no is None:
+                no = novo(p)
+            m.pos[no] = p
+            m.trechos.append(Trecho(ant, no, Geometria(m.pos[ant], p, centro=c, raio=R, normal=w), e, i,
+                                    curva=True, k_flex=k, fator=fator))
+            m.curvas[no] = i
+            ant = no
+        m.curvas[ini] = i
+    return m
+
+
+def peso_linear(el, trecho_L, agua=False, fluido=True):
+    """peso por comprimento (N/mm) do elemento: tubo + isolamento + fluido (WW: água, 1000 kg/m³)"""
+    sec = Secao(el.od, el.t)
+    rho_f = 1.0e-6 if agua else el.rho_fluido
+    fl = rho_f * np.pi / 4 * sec.di ** 2 if (fluido or agua) else 0.0
+    iso = el.rho_isol * np.pi / 4 * ((el.od + 2 * el.t_isol) ** 2 - el.od ** 2)
+    if el.rigido is not None:
+        return (el.rigido / trecho_L if trecho_L > 0 else 0.0) + (fl * G if el.rigido > 0 else 0.0)
+    return (el.rho_tubo * sec.A + iso + fl) * G

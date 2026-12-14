@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.spec
+versao.json
+
+# dados de cliente e anotações internas: ficam só na máquina (repositório público)
+testes/dados/
+CLAUDE.md
+*.C2
+*.c2
+*.CII
+*.cii
+*.pcf
+*.PCF
+MC_INPUT*.TXT
+MC_OUTPUT*.TXT*
