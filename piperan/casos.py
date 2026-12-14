@@ -70,22 +70,38 @@ def _Sh(el, mod, temp=None, avisos=None):
     return S, S, f
 
 
-def rodar(mod, casos=None, liberal=True, an=None) -> dict:
+def rodar(mod, casos=None, liberal=True, an=None, pulados: list | None = None) -> dict:
+    """roda os casos em ordem. Caso com carga que o motor ainda não tem (ex.: vento WIN, onda) e as combinações que
+    dependem dele são PULADOS — vão para a lista pulados ("L5 (W+WIN1): motivo") e os demais rodam normalmente."""
     an = an or Analise(mod)
     ts = Tensoes(an)
     casos = casos or mod.casos
     out = {}
+    fora = set()
     ultimo_ope = None
     for c in casos:
         tm = combinar.termos(c.definicao)
         if tm:
             faltam = [n for _, n in tm if n not in out]
+            if faltam and set(faltam) <= fora:
+                fora.add(c.numero)
+                if pulados is not None:
+                    pulados.append(f"L{c.numero} ({c.definicao}): combina caso pulado {faltam}")
+                continue
             if faltam:
                 raise ValueError(f"caso {c.numero} ({c.definicao}) combina casos que não rodaram antes: {faltam}")
             out[c.numero] = _combinado(c, tm, out, an, ts, mod, liberal)
             continue
         estados = ultimo_ope.res.estados if c.tipo.upper() == "ALT-SUS" and ultimo_ope else None
-        r = an.rodar(c.definicao, estados=estados, atrito=getattr(c, "atrito", 1.0))
+        try:
+            r = an.rodar(c.definicao, estados=estados, atrito=getattr(c, "atrito", 1.0))
+        except ValueError as e:
+            if "não suportada" not in str(e):
+                raise
+            fora.add(c.numero)
+            if pulados is not None:
+                pulados.append(f"L{c.numero} ({c.definicao}): {e}")
+            continue
         rc = ResultadoCaso(c, r)
         _tensoes_basico(rc, an, ts, mod)
         out[c.numero] = rc

@@ -18,12 +18,25 @@ from .solver import Analise
 MPA_POR = {"KPa": 1e-3, "MPa": 1.0, "lb./sq.in.": 6.894757e-3, "psi": 6.894757e-3}
 
 
+def reacoes_por_no(rr) -> dict:
+    """{nó: (FX, FY, FZ)} somando as linhas do relatório de restrições do CAESAR: cada restrição do nó tem a SUA linha
+    (ANC + Y no mesmo nó dividem a carga em Y meio a meio); o nosso solver dá a reação total do nó."""
+    tot = {}
+    for x in rr.get("RESTRAINT", []):
+        no = int(x["NODE NUM"])
+        tot[no] = tot.get(no, 0) + np.array([x["FX"], x["FY"], x["FZ"]], float)
+    return tot
+
+
 def comparar(entrada, saida, casos=None):
     """casos: lista de Caso (ex. do .C2, com o multiplicador de atrito); sem ela, os cabeçalhos da saída"""
     mod = ler(entrada)
     mod.casos = casos or casos_da_saida(saida)
     an = Analise(mod)
-    nossos = C.rodar(mod, an=an)
+    pulados = []
+    nossos = C.rodar(mod, an=an, pulados=pulados)
+    for p in pulados:
+        print("pulado:", p)
     ref = RS.ler(saida)
     linhas = []
     for n, rc in nossos.items():
@@ -34,13 +47,11 @@ def comparar(entrada, saida, casos=None):
             if no in rc.res.u:
                 d_u = max(d_u, float(np.abs(np.array([x["DX"], x["DY"], x["DZ"]]) - rc.res.u[no][:3]).max()))
         d_r, ref_r = 0.0, 0.0
-        for x in rr.get("RESTRAINT", []):
-            no = int(x["NODE NUM"])
+        for no, ref_f in reacoes_por_no(rr).items():
             ks = [k for k, q in enumerate(mod.restricoes) if q.no == no]
             if not ks:
                 continue
             nosso = -sum(rc.res.reacoes[k] for k in ks)[:3]
-            ref_f = np.array([x["FX"], x["FY"], x["FZ"]])
             d_r = max(d_r, float(np.abs(ref_f - nosso).max()))
             ref_r = max(ref_r, float(np.abs(ref_f).max()))
         # tensões nas pontas comuns (mesmo par de nós)
@@ -95,13 +106,12 @@ def comparar_por_posicao(mod, mod_ref, saida, tol=2.0, casos=None):
             if no in rc.res.u:
                 du = max(du, float(np.abs(np.array([x["DX"], x["DY"], x["DZ"]]) - rc.res.u[no][:3]).max()))
         dr, ref_r = 0.0, 0.0
-        for x in rr.get("RESTRAINT", []):
-            no = mapa.get(int(x["NODE NUM"]))
+        for no_ref, ref_f in reacoes_por_no(rr).items():
+            no = mapa.get(no_ref)
             ks = [k for k, q in enumerate(mod.restricoes) if q.no == no]
             if not ks:
                 continue
             nosso = -sum(rc.res.reacoes[k] for k in ks)[:3]
-            ref_f = np.array([x["FX"], x["FY"], x["FZ"]])
             dr = max(dr, float(np.abs(ref_f - nosso).max()))
             ref_r = max(ref_r, float(np.abs(ref_f).max()))
         pior_ref = 0.0

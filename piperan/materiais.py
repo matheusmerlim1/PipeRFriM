@@ -65,9 +65,20 @@ def _te1(tabela: str):
     return np.array(T), np.array(C)
 
 
+# FRP (material 20 do CAESAR, "FIBER RE PLASTIC"): o banco não tem a dilatação — o CAESAR usa o coeficiente da
+# configuração (FRP Coef. of Thermal Expansion, padrão 12 × 10⁻⁶ /°F = 21,6 × 10⁻⁶ /°C), constante
+ALFA_FRP = 12.0e-6 * 1.8
+
+
+def e_frp(nome: str | None, numero: int | None = None) -> bool:
+    return numero == 20 or "FIBER" in (nome or "").upper() or "FRP" in (nome or "").upper().split()
+
+
 def deformacao_termica(nome: str, T: float, T_amb: float = 21.11, numero: int | None = None) -> float:
     """ε (mm/mm) de T_amb até T. 1º: banco do CAESAR instalado (mesmo valor que o CAESAR usa); 2º: TE-1 da II-D
-    (coluna C, mm/m a partir de 20 °C, interpolação linear)."""
+    (coluna C, mm/m a partir de 20 °C, interpolação linear). FRP: coeficiente constante do CAESAR (ALFA_FRP)."""
+    if e_frp(nome, numero):
+        return ALFA_FRP * (T - T_amb)
     if cmat.disponivel():
         try:
             return cmat.deformacao_termica(T, nome=nome, numero=numero, T_amb_C=T_amb)

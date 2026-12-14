@@ -164,7 +164,8 @@ class Janela(ProjetoMixin, QMainWindow):
         self._trab = _Trabalho()
         self._trab.pronto.connect(self._rodou)
         mod = copy.deepcopy(self.mod)                       # o usuário pode continuar editando enquanto roda
-        self._trab.rodar(lambda: C.rodar(mod))
+        self._pulados = []
+        self._trab.rodar(lambda: C.rodar(mod, pulados=self._pulados))
 
     def _rodou(self, res, erro):
         self._trab = None
@@ -174,6 +175,8 @@ class Janela(ProjetoMixin, QMainWindow):
             QMessageBox.critical(self, NOME, "A análise falhou — detalhes no registro abaixo.")
             return
         self.resultados = res
+        if getattr(self, "_pulados", None):
+            self.log("Casos não rodados (carga que o motor ainda não tem):\n  " + "\n  ".join(self._pulados))
         linhas = []
         for c in self.mod.casos:
             rc = res.get(c.numero)

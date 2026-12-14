@@ -140,18 +140,22 @@ class Modelo:
         """nó -> posição do VÉRTICE (soma de ΔX/ΔY/ΔZ a partir dos pontos iniciais), propagando pela conectividade"""
         P = {k: np.asarray(v, float) for k, v in self.coords.items()}
         els = [(e.de, e.para, e.d) for e in self.elementos]
-        mudou = True
-        while mudou:
-            mudou = False
-            for a, b, d in els:
-                if a in P and b not in P:
-                    P[b] = P[a] + d; mudou = True
-                elif b in P and a not in P:
-                    P[a] = P[b] - d; mudou = True
+
+        def propagar():
+            mudou = True
+            while mudou:
+                mudou = False
+                for a, b, d in els:
+                    if a in P and b not in P:
+                        P[b] = P[a] + d; mudou = True
+                    elif b in P and a not in P:
+                        P[a] = P[b] - d; mudou = True
+
+        propagar()
         ultimo = None
-        for a, b, d in els:
-            if a not in P:
+        for a, b, d in els:                     # trecho solto (sem coordenada): começa no fim do anterior (ou 0,0,0)
+            if a not in P and b not in P:
                 P[a] = P[ultimo] if ultimo in P else np.zeros(3)
-                P[b] = P[a] + d
+                propagar()                      # e o resto do trecho solto vem junto
             ultimo = b
         return P

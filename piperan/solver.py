@@ -157,6 +157,9 @@ class Analise:
                         eps = materiais.deformacao_termica(t.el.material, T, self.mod.t_ambiente, t.el.material_no or None)
                         R[i] += engaste_termico(t.geo, Ke, c * eps)
                 elif (p[0] == "P" and p[1:].isdigit()) or p == "HP":
+                    eps = self._bourdon(t, p)
+                    if eps:
+                        R[i] += engaste_termico(t.geo, Ke, c * eps)
                     j = t.el.junta                          # pressão: só nas tensões (sem Bourdon), menos o empuxo
                     if j and j.get("id_ef"):                # da junta, que afasta os dois nós
                         P = t.el.P_hidro if p == "HP" else t.el.P[int(p[1:]) - 1]
@@ -176,6 +179,22 @@ class Analise:
                 else:
                     raise ValueError(f"carga {p!r} não suportada ainda")
         return R
+
+    def _bourdon(self, t, p):
+        """alongamento axial pela pressão (efeito Bourdon, só translação), tubo de extremidade fechada (Lamé):
+        ε = P·ri²·(1 − 2ν) / (E·(ro² − ri²)). O CAESAR aplica no FRP (material 20) — conferido no caso com FRP:
+        ε = 1,13 × 10⁻³ a 3 617 kPa. Aço: só com mod.bourdon = "todos" (Special Execution Parameters do CAESAR)."""
+        modo = getattr(self.mod, "bourdon", "frp")
+        el = t.el
+        if el.rigido is not None or el.junta or not modo or (
+                modo == "frp" and not materiais.e_frp(el.material, el.material_no or None)):
+            return 0.0
+        P = el.P_hidro if p == "HP" else el.P[int(p[1:]) - 1]
+        if not P or not el.E:
+            return 0.0
+        ro = el.od / 2
+        ri = ro - el.t
+        return P * ri ** 2 * (1 - 2 * el.nu) / (el.E * (ro ** 2 - ri ** 2))
 
     def _peso(self, t, agua=False, fluido=True):
         Lr = _comprimento_rigido(self.malha, t.indice) if t.el.rigido is not None else t.geo.L
