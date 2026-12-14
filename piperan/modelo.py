@@ -46,6 +46,9 @@ class Elemento:
     tol_fabricacao: float = 0.0                  # −mill tol (%)
     curva: Curva | None = None
     rigido: float | None = None                  # peso do rígido (N); None = tubo
+    redutor: dict | None = None                  # {"od2", "t2", "alfa" (graus ou None = da geometria)}: Ø/parede no PARA
+    junta: dict | None = None                    # junta de expansão {"ka", "kt" N/mm; "kb", "kr" N·mm/rad; "id_ef" mm}
+                                                 # (None/0 = rígido nesse sentido; id_ef = empuxo de pressão)
     uniforme: list = field(default_factory=lambda: [None] * 9)   # U1..U9: (vetor (3,), em_g) — g: × peso; senão N/mm
     sif_ptr: int = 0
     aloc_ptr: int = 0
@@ -85,6 +88,12 @@ class Restricao:
     cnode: int = 0
     cos: tuple = (0.0, 0.0, 0.0)
     tag: str = ""
+    carga_fria: float | None = None              # suporte de mola (tipo "MOLA"): carga instalada a frio (N), entra com H
+    mola: str = ""                               # "projetar" (variável, o programa escolhe k), "variavel" (k e carga
+                                                 # dados), "constante" (carga constante, k = 0)
+    variacao: float = 0.25                       # variação de carga máxima da mola projetada (CAESAR: 25 %)
+    desloc: list | None = None                   # deslocamento imposto (CAESAR "Displacements" D1..D9) neste grau de
+                                                 # liberdade: mm ou rad por vetor; None no vetor = 0 (fica preso)
 
 
 @dataclass
@@ -110,6 +119,7 @@ class Caso:
     tipo: str                                    # OPE, SUS, EXP, OCC, HYD, Alt-SUS ...
     definicao: str                               # "W+T1+P1" ou "L2-L6"
     atrito: float = 1.0                          # multiplicador de atrito do caso (CAESAR "Friction Mult."; 0 = sem atrito)
+    metodo: str = "ALG"                          # combinação: ALG, SCALAR, SRSS, ABS, MAX, MIN, SIGNMAX, SIGNMIN
 
 
 @dataclass
@@ -120,6 +130,7 @@ class Modelo:
     intersecoes: list = field(default_factory=list)
     admissiveis: dict = field(default_factory=dict)   # ptr -> {nº do caso de temperatura: Admissivel}
     casos: list = field(default_factory=list)
+    forcas: dict = field(default_factory=dict)   # nó -> [None ou (6,) FX FY FZ (N) MX MY MZ (N·mm)] × 9 (F1..F9)
     nome: str = ""
     t_ambiente: float = 21.11                    # °C (70 °F, padrão do CAESAR)
 

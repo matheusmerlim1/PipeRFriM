@@ -1,21 +1,24 @@
-"""Janela principal do PipeRFriM: abrir modelo → rodar casos (motor de flexibilidade) → tabelas de resultados;
+"""Janela principal do PipeRFriM: projeto novo (entrada como o Piping Input do CAESAR) ou abrir modelo → rodar casos (motor de flexibilidade) → tabelas de resultados;
 verificação opcional pelo OpenSees; ao abrir, procura versão nova no GitHub (2º plano) e mostra o que mudou."""
 from __future__ import annotations
 
+import copy
 import sys
 import threading
 import traceback
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMainWindow,
-                               QMessageBox, QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
 from piperan import atualizacao as A
+from interface.app_projeto import ProjetoMixin
+from interface.tabelas import _preencher
+from piperan import projeto as PJ
 from piperan.abrir import EXTENSOES, abrir
+from piperan.casos_padrao import casos_padrao
 
 NOME = "PipeRFriM"
 
@@ -33,32 +36,7 @@ class _Trabalho(QObject):
         threading.Thread(target=alvo, daemon=True).start()
 
 
-def _tabela(colunas):
-    t = QTableWidget(0, len(colunas))
-    t.setHorizontalHeaderLabels(colunas)
-    t.setEditTriggers(QTableWidget.NoEditTriggers)
-    t.setSelectionBehavior(QTableWidget.SelectRows)
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-    t.verticalHeader().setVisible(False)
-    return t
-
-
-def _preencher(t, linhas):
-    t.setSortingEnabled(False)
-    t.setRowCount(len(linhas))
-    for i, linha in enumerate(linhas):
-        for j, v in enumerate(linha):
-            if isinstance(v, float):
-                it = QTableWidgetItem(f"{v:.3f}" if abs(v) < 1e5 else f"{v:.4g}")
-                it.setData(Qt.UserRole, v)
-                it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            else:
-                it = QTableWidgetItem("" if v is None else str(v))
-            t.setItem(i, j, it)
-    t.setSortingEnabled(True)
-
-
-class Janela(QMainWindow):
+class Janela(ProjetoMixin, QMainWindow):
     def __init__(self, arquivo=None, fora_da_tela=False):
         super().__init__()
         self.fora_da_tela = fora_da_tela
@@ -68,8 +46,10 @@ class Janela(QMainWindow):
         self.caminho = None
         self._trab = None
         self._procurador = None
+        self.sujo = False
+        self._t_desenho = QTimer(self, singleShot=True, interval=350, timeout=self._redesenhar)
         self.setWindowTitle(NOME)
-        self.resize(1200, 760)
+        self.resize(1400, 860)
         self._menus()
         self._layout()
         if arquivo:
@@ -84,11 +64,18 @@ class Janela(QMainWindow):
     # ------------------------------------------------------------------ montagem
     def _menus(self):
         m = self.menuBar().addMenu("&Arquivo")
-        a = QAction("&Abrir modelo…", self, shortcut=QKeySequence.Open, triggered=self._escolher)
-        m.addAction(a)
+        m.addAction(QAction("&Novo projeto…", self, shortcut=QKeySequence.New, triggered=self.novo_projeto))
+        m.addAction(QAction("&Abrir modelo…", self, shortcut=QKeySequence.Open, triggered=self._escolher))
+        self.ac_salvar = QAction("&Salvar", self, shortcut=QKeySequence.Save, triggered=self.salvar, enabled=False)
+        self.ac_salvar_como = QAction("Salvar &como…", self, shortcut=QKeySequence.SaveAs, triggered=self.salvar_como,
+                                      enabled=False)
+        m.addActions([self.ac_salvar, self.ac_salvar_como])
         m.addSeparator()
         m.addAction(QAction("Sai&r", self, shortcut=QKeySequence.Quit, triggered=self.close))
+        self.menu_editar = self.menuBar().addMenu("&Editar")       # ações de elemento: janela_layout
         m = self.menuBar().addMenu("A&nálise")
+        self.ac_casos = QAction("&Casos de carga…", self, shortcut="F4", triggered=self.editar_casos, enabled=False)
+        m.addAction(self.ac_casos)
         self.ac_rodar = QAction("&Rodar casos", self, shortcut="F5", triggered=self.rodar, enabled=False)
         self.ac_os = QAction("&Verificar com OpenSees", self, triggered=self.verificar_opensees, enabled=False)
         m.addActions([self.ac_rodar, self.ac_os])
@@ -97,46 +84,8 @@ class Janela(QMainWindow):
         m.addAction(QAction("&Sobre", self, triggered=self._sobre))
 
     def _layout(self):
-        self.lb_modelo = QLabel("Abra um modelo: Arquivo › Abrir (.C2, .CII, _INPUT.TXT ou .pcf).")
-        self.lb_modelo.setWordWrap(True)
-        self.tab_casos = _tabela(["Nº", "Tipo", "Definição", "Pior tensão (%)", "Nó", "Tensão (MPa)", "Admissível (MPa)"])
-        self.tab_casos.itemSelectionChanged.connect(self._caso_escolhido)
-        self.cb_caso = QComboBox()
-        self.cb_caso.currentIndexChanged.connect(lambda *_: self._mostrar_caso())
-        self.tab_u = _tabela(["Nó", "DX (mm)", "DY (mm)", "DZ (mm)", "RX (°)", "RY (°)", "RZ (°)"])
-        self.tab_r = _tabela(["Nó", "Tipo", "FX (N)", "FY (N)", "FZ (N)", "MX (N·m)", "MY (N·m)", "MZ (N·m)"])
-        self.tab_s = _tabela(["Trecho", "Nó", "Tensão (MPa)", "Admissível (MPa)", "%", "SIF in", "SIF out"])
-        abas = QTabWidget()
-        for t, n in ((self.tab_u, "Deslocamentos"), (self.tab_r, "Reações"), (self.tab_s, "Tensões")):
-            abas.addTab(t, n)
-        from interface.vista3d import Vista3D
-        self.vista = Vista3D(self, fora_da_tela=self.fora_da_tela)
-        self.vista.noEscolhido.connect(self._no_da_vista)
-        self.tab_u.itemSelectionChanged.connect(self._no_da_tabela)
-        abas.insertTab(0, self.vista, "3D")
-        abas.setCurrentIndex(0)
-        caso = QWidget()
-        v = QVBoxLayout(caso)
-        h = QHBoxLayout()
-        h.addWidget(QLabel("Caso:"))
-        h.addWidget(self.cb_caso, 1)
-        v.addLayout(h)
-        v.addWidget(abas)
-        cima = QSplitter(Qt.Horizontal)
-        esq = QWidget()
-        ve = QVBoxLayout(esq)
-        ve.addWidget(self.lb_modelo)
-        ve.addWidget(self.tab_casos, 1)
-        cima.addWidget(esq)
-        cima.addWidget(caso)
-        cima.setSizes([520, 680])
-        self.txt_log = QPlainTextEdit(readOnly=True)
-        self.txt_log.setMaximumBlockCount(2000)
-        tudo = QSplitter(Qt.Vertical)
-        tudo.addWidget(cima)
-        tudo.addWidget(self.txt_log)
-        tudo.setSizes([600, 140])
-        self.setCentralWidget(tudo)
+        from interface.janela_layout import montar
+        montar(self)
 
     def log(self, txt):
         self.txt_log.appendPlainText(txt)
@@ -157,31 +106,49 @@ class Janela(QMainWindow):
             self.log(traceback.format_exc())
             return
         self.mod, self.caminho, self.resultados = mod, Path(caminho), {}
-        self.setWindowTitle(f"{NOME} — {self.caminho.name}")
+        self.sujo = False
+        self._titulo()
         n_curvas = sum(e.curva is not None for e in mod.elementos)
         n_rig = sum(e.rigido is not None for e in mod.elementos)
         self.lb_modelo.setText(f"<b>{self.caminho.name}</b> — {len(mod.elementos)} elementos ({n_curvas} curvas, "
                                f"{n_rig} rígidos), {len(mod.restricoes)} restrições, {len(mod.intersecoes)} tês; "
                                f"{len(mod.casos)} casos ({origem}).")
-        _preencher(self.tab_casos, [[c.numero, c.tipo, c.definicao, None, None, None, None] for c in mod.casos])
-        self.cb_caso.clear()
-        self.vista.mostrar_modelo(mod)
+        self._listar_casos()
+        self.entrada.carregar(mod)
+        self._redesenhar(reset=True)
         for a in avisos:
             self.log("aviso: " + a)
         self.log(f"Aberto {caminho}")
-        self.ac_rodar.setEnabled(True)
-        self.ac_os.setEnabled(False)
+        self._habilitar()
 
     # ------------------------------------------------------------------ análise
     def rodar(self):
         if self.mod is None or self._trab is not None:
             return
         from piperan import casos as C
+        self.entrada._gravar()
+        erros = PJ.preparar(self.mod)
+        if erros:
+            self.log("Modelo com erro:\n  " + "\n  ".join(erros))
+            if not self.fora_da_tela:
+                QMessageBox.warning(self, NOME, "Corrija antes de rodar:\n\n" + "\n".join(erros[:12]))
+            return
+        if not self.mod.casos:
+            self.mod.casos = casos_padrao(self.mod)
+            self._listar_casos()
+        from piperan import molas
+        try:
+            rel = molas.projetar(self.mod)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"Projeto das molas falhou: {e}")
+            return
+        if rel:
+            self.log(molas.texto(rel))
         self.log(f"Rodando {len(self.mod.casos)} casos (motor de flexibilidade)…")
         self.ac_rodar.setEnabled(False)
         self._trab = _Trabalho()
         self._trab.pronto.connect(self._rodou)
-        mod = self.mod
+        mod = copy.deepcopy(self.mod)                       # o usuário pode continuar editando enquanto roda
         self._trab.rodar(lambda: C.rodar(mod))
 
     def _rodou(self, res, erro):
@@ -207,6 +174,7 @@ class Janela(QMainWindow):
             self.cb_caso.addItem(f"{c.numero} ({c.tipo}) {c.definicao}", c.numero)
         self.cb_caso.blockSignals(False)
         self._mostrar_caso()
+        self.abas_baixo.setCurrentIndex(self.abas_baixo.indexOf(self.abas_res.parentWidget()))
         piores = [l for l in linhas if l[3] is not None]
         if piores:
             m = max(piores, key=lambda l: l[3])
@@ -249,6 +217,8 @@ class Janela(QMainWindow):
                 self.tab_u.blockSignals(False)
                 self.tab_u.scrollToItem(it)
                 break
+        if self.entrada.mod is not None:                     # como no CAESAR: o formulário vai para o elemento do nó
+            self.entrada.localizar(no)
         self.log(f"nó {no}")
 
     def _no_da_tabela(self):
@@ -294,6 +264,9 @@ class Janela(QMainWindow):
 
 
     def closeEvent(self, ev):
+        if not self._pode_descartar():
+            ev.ignore()
+            return
         try:
             self.vista.pl.close()                     # libera a janela de render do VTK (senão cai ao sair do Python)
         except Exception:  # noqa: BLE001

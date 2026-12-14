@@ -49,6 +49,14 @@ def sif_curva(el):
     return max(0.9 / h ** (2 / 3), 1.0), max(0.75 / h ** (2 / 3), 1.0)
 
 
+def sif_redutor(el):
+    """B31.3 Tabela D300, redução concêntrica: i = 0,5 + 0,01·α·(D2/t2)^½, entre 1,0 e 2,0 (D2/t2 da ponta menor)"""
+    r = el.redutor
+    od1, t1 = r.get("od1", el.od), r.get("t1", el.t)
+    D2, t2 = (r["od2"], r["t2"]) if r["od2"] <= od1 else (od1, t1)
+    return float(min(2.0, max(1.0, 0.5 + 0.01 * (r.get("alfa") or 0.0) * np.sqrt(D2 / t2))))
+
+
 def sif_te(tipo, el, sif_in=None, sif_out=None):
     """(ii, io) do tê no nó, para os trechos do cabeçalho e do ramal"""
     if sif_in and sif_out:
@@ -97,6 +105,9 @@ class Tensoes:
         """(ii, io, eixo do momento 'no plano') na ponta do trecho t junto ao nó"""
         if t.el.rigido is not None:
             return 1.0, 1.0, None
+        if t.el.redutor:
+            i = sif_redutor(t.el)
+            return i, i, None
         if t.curva:
             ii, io = sif_curva(t.el)
             return ii, io, eixos[2]                       # no plano da curva = momento em torno da binormal

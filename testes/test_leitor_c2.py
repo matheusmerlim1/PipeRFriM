@@ -127,3 +127,10 @@ def test_multiplicador_de_atrito_dos_casos():
     zero = [c.numero for c in a.casos if c.atrito == 0.0]
     assert zero == list(range(8, 26))
     assert all(c.atrito == 1.0 for c in a.casos if c.numero not in zero)
+
+
+def test_metodo_de_combinacao_dos_casos():
+    """._J j4: 0 ALG, 3 ABS (L45 = |L6| + |L29| conferido nos números do CAESAR), 4 MAX"""
+    casos = {c.numero: c for c in ler_c2(D / "caso_b" / PARES["caso_b"]).casos}
+    assert casos[29].metodo == "ALG" and casos[45].metodo == "ABS" and casos[60].metodo == "ABS"
+    assert casos[26].metodo == "ALG"

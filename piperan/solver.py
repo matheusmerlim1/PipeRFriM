@@ -3,8 +3,13 @@
 Casos BÁSICOS (soma de cargas): "W+T1+P1", "WW+HP", "W", ... — componentes:
   W   peso (tubo + isolamento + fluido + rígidos)      WW  peso com água (teste hidrostático)
   Tn  dilatação térmica até a temperatura n           Pn / HP  pressão (só tensão: sem efeito Bourdon)
+  Un  carga uniforme n    Fn  forças/momentos concentrados n    Dn  deslocamentos impostos n (o grau de liberdade
+      com deslocamento informado fica preso em todos os casos e anda o valor de Dn nos casos que têm Dn — como o CAESAR)
+  H   cargas a frio dos suportes de MOLA (a rigidez da mola vale em todos os casos; a pré-carga só com H)
+Junta de expansão: rigidez própria (elementos.rigidez_junta), sem peso; com ID efetivo, o empuxo P·π·ID²/4 afasta
+os dois nós nos casos com pressão.
 Restrições: ANC (6 GL), X/Y/Z (bidirecionais, com folga opcional), +X/−X/+Y/−Y/+Z/−Z (unidirecionais),
-RX/RY/RZ; rigidez rígida = 1,751268E12 N/cm (padrão do CAESAR); atrito de Coulomb nas translacionais com μ.
+RX/RY/RZ, GUI (guia: ⟂ ao tubo na horizontal) e LIM (batente axial); rigidez rígida = 1,751268E12 N/cm (padrão do CAESAR); atrito de Coulomb nas translacionais com μ.
 Não linear (unidirecional, folga, atrito): iteração por estados — ativa/inativa, adere/escorrega — até nada mudar.
 Casos COMBINADOS "L2-L6": diferença algébrica (deslocamentos e esforços) — feito em casos.py.
 """
@@ -15,7 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import materiais
-from .elementos import Secao, engaste_distribuida, engaste_termico, rigidez
+from .elementos import Secao, engaste_distribuida, engaste_termico, rigidez, rigidez_junta
 from .malha import Malha, montar, peso_linear
 from .modelo import Modelo, parcelas
 
@@ -40,6 +45,8 @@ class Mola:
     folga: float = 0.0
     mu: float = 0.0
     ref: object = None       # Restricao de origem
+    alvo: float = 0.0        # deslocamento imposto no caso (Dn), ao longo de d
+    pre: float = 0.0         # mola: pré-carga do caso (H), força no tubo ao longo de d
     # estado
     ativa: bool = True
     lado: int = 0            # bidirecional com folga: +1/−1 lado em contato
@@ -61,6 +68,9 @@ class Resultado:
 def _molas(mod: Modelo) -> list:
     out = []
     for r in mod.restricoes:
+        if r.tipo == "MOLA":                               # suporte de mola: rigidez k vertical (0 = carga constante)
+            out.append(Mola(r.no, np.array([0.0, 1.0, 0.0]), False, float(r.rigidez or 0.0), ref=r))
+            continue
         rigida = not r.rigidez or r.rigidez >= 0.999 * K_RIGIDO       # leitores dão None ou o valor padrão do CAESAR
         k = K_RIGIDO if rigida else r.rigidez
         k_rot = K_RIGIDO_ROT if rigida else r.rigidez
@@ -69,6 +79,11 @@ def _molas(mod: Modelo) -> list:
             for q in range(6):
                 d = np.zeros(3); d[q % 3] = 1.0
                 out.append(Mola(r.no, d, q >= 3, k_rot if q >= 3 else k, ref=r))
+            continue
+        if r.tipo in ("GUI", "LIM"):                      # guia (⟂ ao tubo, horizontal) / batente axial: direção
+            if np.linalg.norm(cos) < 1e-9:              # calculada do eixo do tubo (projeto.preparar)
+                raise ValueError(f"restrição {r.tipo} no nó {r.no}: direção não calculada")
+            out.append(Mola(r.no, cos / np.linalg.norm(cos), False, k, 0, r.folga, r.atrito, ref=r))
             continue
         tipo = r.tipo
         sentido = 0
@@ -108,7 +123,12 @@ class Analise:
         K = np.zeros((self.n, self.n))
         for t in self.malha.trechos:
             sec = Secao(t.el.od, t.el.t)
-            Ke, Kbb, C = rigidez(t.geo, t.el.E, t.el.nu, sec, t.k_flex, t.fator)
+            if t.el.junta:
+                j = t.el.junta
+                ks = [j.get(c) or (K_RIGIDO_ROT if c in ("kb", "kr") else K_RIGIDO) for c in ("ka", "kt", "kb", "kr")]
+                Ke, Kbb, C = rigidez_junta(t.geo, t.eixo, *ks)
+            else:
+                Ke, Kbb, C = rigidez(t.geo, t.el.E, t.el.nu, sec, t.k_flex, t.fator)
             g = self._gl(t.a, t.b)
             K[np.ix_(g, g)] += Ke
             self.el.append((Ke, Kbb, C, g))
@@ -126,6 +146,8 @@ class Analise:
         for c, p in parcelas(definicao):
             for i, t in enumerate(self.malha.trechos):
                 Ke, Kbb, C, _ = self.el[i]
+                if t.el.junta and p[0] in "WU":
+                    continue                                # junta: sem peso nem carga distribuída
                 if p in ("W", "WNC", "WW"):
                     q = c * self._peso(t, agua=(p == "WW"), fluido=(p != "WNC"))
                     R[i] += engaste_distribuida(t.geo, Kbb, C, [0.0, -q, 0.0])
@@ -135,7 +157,16 @@ class Analise:
                         eps = materiais.deformacao_termica(t.el.material, T, self.mod.t_ambiente, t.el.material_no or None)
                         R[i] += engaste_termico(t.geo, Ke, c * eps)
                 elif (p[0] == "P" and p[1:].isdigit()) or p == "HP":
-                    pass                                    # pressão: só nas tensões (sem Bourdon)
+                    j = t.el.junta                          # pressão: só nas tensões (sem Bourdon), menos o empuxo
+                    if j and j.get("id_ef"):                # da junta, que afasta os dois nós
+                        P = t.el.P_hidro if p == "HP" else t.el.P[int(p[1:]) - 1]
+                        f = c * P * np.pi / 4 * j["id_ef"] ** 2 * np.asarray(t.eixo, float)
+                        R[i][0:3] += f
+                        R[i][6:9] -= f
+                elif p == "H":
+                    pass                                    # pré-carga das molas: nos nós (rodar)
+                elif p[0] in "FD" and p[1:].isdigit():
+                    pass                                    # forças e deslocamentos: nos nós (rodar)
                 elif p[0] == "U" and p[1:].isdigit():
                     U = t.el.uniforme[int(p[1:]) - 1]
                     if U is not None:
@@ -161,6 +192,26 @@ class Analise:
                  for m in self.molas_base]
         for m in molas:
             m.mu *= atrito
+        for c, p in parcelas(definicao):
+            if p == "H":
+                for m in molas:
+                    if m.ref.tipo == "MOLA" and m.ref.carga_fria:
+                        m.pre += c * m.ref.carga_fria
+                        F[6 * self.idx[m.no] + 1] += c * m.ref.carga_fria
+                continue
+            if p[0] not in "FD" or not p[1:].isdigit():
+                continue
+            j = int(p[1:]) - 1
+            if p[0] == "F":
+                for no, vets in self.mod.forcas.items():
+                    v = vets[j] if j < len(vets) else None
+                    if v is not None and no in self.idx:
+                        F[6 * self.idx[no]:6 * self.idx[no] + 6] += c * np.asarray(v, float)
+            else:
+                for m in molas:
+                    dl = getattr(m.ref, "desloc", None)
+                    if dl and j < len(dl) and dl[j]:
+                        m.alvo += c * dl[j]
         fixo = estados is not None
         if fixo:
             for m, (ativa, lado) in zip(molas, estados):
@@ -177,7 +228,7 @@ class Analise:
                 g = slice(i0, i0 + 3)
                 if m.ativa:
                     K[g, g] += m.k * np.outer(m.d, m.d)
-                    deslocar = m.folga * (m.lado if m.sentido == 0 else -1)
+                    deslocar = m.folga * (m.lado if m.sentido == 0 else -1) + m.alvo
                     Ft[i0:i0 + 3] += m.k * deslocar * m.d
                     if m.mu > 0:                             # atrito: mola tangencial ancorada em s
                         for tv in _tangentes(m.d):
@@ -256,8 +307,8 @@ class Analise:
                 continue
             i0 = 6 * self.idx[m.no] + (3 if m.rot else 0)
             x = float(m.d @ u[i0:i0 + 3])
-            deslocar = m.folga * (m.lado if m.sentido == 0 else -1)
-            f = -m.k * (x - deslocar) * m.d + (m.ft_sol if m.mu > 0 else 0.0)
+            deslocar = m.folga * (m.lado if m.sentido == 0 else -1) + m.alvo
+            f = -m.k * (x - deslocar) * m.d + (m.ft_sol if m.mu > 0 else 0.0) + m.pre * m.d
             reac[3 if m.rot else 0:6 if m.rot else 3] += f
         res.estados = [(m.ativa, m.lado) for m in molas]
 

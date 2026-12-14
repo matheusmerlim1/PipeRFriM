@@ -112,7 +112,28 @@ def _C(E, nu, sec, k):
 
 def rigidez(geo: Geometria, E, nu, sec: Secao, k=1.0, fator=1.0):
     """K (12×12, global) e Kbb; fator multiplica E e G (elemento rígido)"""
-    C = _C(E * fator, nu, sec, k)
+    return rigidez_C(geo, _C(E * fator, nu, sec, k))
+
+
+def rigidez_junta(geo: Geometria, eixo, ka, kt, kb, kr):
+    """junta de expansão: axial ka, lateral kt (N/mm), flexão kb e torção kr (N·mm/rad).
+    Comprimento zero: molas entre os dois nós nos eixos da junta. Com comprimento L: viga equivalente com
+    C = diag(1/(ka L), cs, cs, 1/(kr L), 1/(kb L), 1/(kb L)) — rotação na ponta = M/kb, alongamento = N/ka e
+    rigidez lateral com as pontas sem girar = kt: L·cs = 1/kt − L²/(12 kb) (≥ 0)"""
+    if geo.L < 1e-9:
+        lam = _eixos(np.asarray(eixo, float) / np.linalg.norm(eixo))
+        L6 = np.zeros((6, 6)); L6[:3, :3] = lam; L6[3:, 3:] = lam
+        Kbb = L6.T @ np.diag([ka, kt, kt, kr, kb, kb]) @ L6
+        K = np.block([[Kbb, -Kbb], [-Kbb, Kbb]])
+        return K, Kbb, None
+    L = geo.L
+    cs = max(1.0 / kt - L * L / (12.0 * kb), 1e-15 * L) / L
+    C = np.diag([1 / (ka * L), cs, cs, 1 / (kr * L), 1 / (kb * L), 1 / (kb * L)])
+    K, Kbb, _ = rigidez_C(geo, C)
+    return K, Kbb, C
+
+
+def rigidez_C(geo: Geometria, C):
     f = np.zeros((6, 6))
     for s, w in zip(*geo.pontos()):
         H, _, _ = _H(geo, s, geo.rB)

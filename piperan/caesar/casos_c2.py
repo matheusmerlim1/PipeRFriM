@@ -9,7 +9,9 @@ Formato (decodificado em 14/dez/2026 no caso_b e no caso C contra os cabeçalhos
       Ex.: [1, 3, 6, 8, 17] × [1, 1, 1, 0,3827, 1] = "W+T1+P1+0.3827U1+U3"; combinado [2, 6] × [1, −1] = "L2-L6".
   vetores de 1 000 int32 (um valor por caso, −1 = sem caso) começando na palavra 120 026 + 1 000·j:
       j = 0 combinado (0/1)   j = 1 tipo de tensão (1 EXP 2 SUS 3 OCC 4 OPE 5 HGR 6 FAT 7 HYD …)
-      j = 4 método de combinação (−1 básico; 0 algébrico; 3 vira "+" (L6+L29); 4 MAX → "L1,L2,…")
+      j = 4 método de combinação (−1 básico) na ordem do editor do CAESAR: 0 ALG, 1 SCALAR, 2 SRSS, 3 ABS, 4 MAX,
+        5 MIN, 6 SIGNMAX, 7 SIGNMIN — conferidos 0, 3 (L45 = |L6|+|L29| nos números do CAESAR) e 4; texto: 0–3 "L6+L29",
+        4+ "L1,L2,…"
       j = 16 = 1 nos casos "Alt-" (Alt-SUS/Alt-OCC) — no caso_b o vetor j = 3 vale 6 nos mesmos casos (não usado).
   depois dos 20 vetores int32, 5 vetores float64[1000]: o 1º (índice 20) = multiplicador de atrito ("Friction Mult.";
       −1,0101 = vazio = 1,0). O Modelador grava 0 nos casos com carga ambiental (vento/aceleração) e nas bases sem atrito.
@@ -94,5 +96,7 @@ def ler_casos(j: bytes) -> list:
         if alt[i] == 1:
             nome_tipo = "Alt-" + nome_tipo
         at = float(mult[i])
-        out.append(Caso(num, nome_tipo, dfn, atrito=1.0 if abs(at - VAZIO) < 1e-4 or at < 0 else at))
+        from ..combinar import METODOS
+        met = METODOS[metodo[i]] if tipo != INICIO_BASICO and 0 <= metodo[i] < len(METODOS) else "ALG"
+        out.append(Caso(num, nome_tipo, dfn, atrito=1.0 if abs(at - VAZIO) < 1e-4 or at < 0 else at, metodo=met))
     return out

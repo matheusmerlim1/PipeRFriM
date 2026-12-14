@@ -82,6 +82,8 @@ class _Script:
 
 def montar_script(mod: Modelo, definicao: str, estados=None, saida="saida.txt"):
     """script Tcl do OpenSees para um caso BÁSICO (soma W/WW/WNC/Tn/Pn/HP); devolve (texto, tags dos nós da malha)"""
+    if any(e.junta for e in mod.elementos) or any(r.tipo == "MOLA" for r in mod.restricoes):
+        raise ValueError("verificação no OpenSees ainda não aceita junta de expansão nem suporte de mola")
     malha = montar(mod)
     s = _Script()
     for n, p in malha.pos.items():

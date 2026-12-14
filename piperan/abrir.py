@@ -1,6 +1,6 @@
 """Abrir qualquer entrada aceita → Modelo pronto para analisar (com casos de carga).
 
-.C2 (CAESAR II), .CII (neutro), _INPUT.TXT (relatório de entrada; casos do _OUTPUT.TXT ao lado, se houver), .pcf (PCF).
+.pfm (projeto do PipeRFriM), .C2 (CAESAR II), .CII (neutro), _INPUT.TXT (relatório de entrada; casos do _OUTPUT.TXT ao lado, se houver), .pcf (PCF).
 Sem casos no arquivo → casos recomendados (mesma regra do CAESAR, piperan.casos_padrao).
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .casos_padrao import casos_padrao
 
-EXTENSOES = "Modelos de tubulação (*.C2 *.c2 *.CII *.cii *.pcf *.PCF *.TXT *.txt)"
+EXTENSOES = "Modelos de tubulação (*.pfm *.C2 *.c2 *.CII *.cii *.pcf *.PCF *.TXT *.txt)"
 
 
 def _saida_ao_lado(p: Path):
@@ -26,7 +26,10 @@ def abrir(caminho) -> tuple:
     ext = p.suffix.lower()
     avisos = []
     origem = "arquivo"
-    if ext == ".c2":
+    if ext == ".pfm":
+        from .projeto import carregar
+        mod = carregar(p)
+    elif ext == ".c2":
         from .caesar.leitor_c2 import ler_c2
         mod = ler_c2(p)
     elif ext == ".cii":

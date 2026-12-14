@@ -5,12 +5,16 @@ Regras do CAESAR para a geometria:
 - elemento com CURVA: o trecho reto vai do nó FROM até a tangência de entrada (nó de ângulo 0, se houver), segue o
   arco até a tangência de saída, onde FICA o nó TO; o próximo elemento sai do nó TO (posição física);
 - nós intermediários da curva: ângulo em graus medido a partir da tangência de entrada; 'M' = meio do arco;
-- rígido: mesmo eixo, rigidez muito maior, peso dado (+ fluido).
+- rígido: mesmo eixo, rigidez muito maior, peso dado (+ fluido);
+- redutor: 10 degraus retos com Ø e parede variando linearmente do FROM (Ø/parede do elemento) ao TO (Ø2/parede 2);
+- junta de expansão: um trecho com a rigidez da junta (eixo = o do elemento; comprimento zero = eixo do vizinho).
 Cada trecho guarda o elemento de origem para o cálculo de tensões (SIF, espessuras, pressões).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+import copy
 
 import numpy as np
 
@@ -18,6 +22,7 @@ from .elementos import Geometria, Secao
 from .modelo import G, Modelo
 
 FATOR_RIGIDO = 1.0e3       # rígido = 1000 × a rigidez do tubo com o mesmo diâmetro/parede
+DEGRAUS_REDUTOR = 10       # como o CAESAR
 
 
 @dataclass
@@ -30,6 +35,7 @@ class Trecho:
     curva: bool = False
     k_flex: float = 1.0
     fator: float = 1.0     # rigidez (rígido = FATOR_RIGIDO)
+    eixo: np.ndarray | None = None   # junta de expansão: eixo da junta
 
 
 @dataclass
@@ -96,6 +102,13 @@ def montar(mod: Modelo) -> Malha:
 
     for i, e in enumerate(els):
         fator = FATOR_RIGIDO if e.rigido is not None else 1.0
+        if i not in geo_curva and e.junta:
+            m.trechos.append(Trecho(e.de, e.para, Geometria(fis[e.de], fis[e.para]), e, i,
+                                    eixo=_eixo_junta(els, i)))
+            continue
+        if i not in geo_curva and e.redutor and e.L > 0:
+            _redutor(m, e, i, fis, novo)
+            continue
         if i not in geo_curva:
             m.trechos.append(Trecho(e.de, e.para, Geometria(fis[e.de], fis[e.para]), e, i, fator=fator))
             continue
@@ -131,6 +144,42 @@ def montar(mod: Modelo) -> Malha:
             ant = no
         m.curvas[ini] = i
     return m
+
+
+def _eixo_junta(els, i):
+    e = els[i]
+    if e.L > 0:
+        return e.d / e.L
+    for x in els[:i][::-1] + els[i + 1:]:
+        if x.L > 0 and (x.para == e.de or x.de == e.para):
+            return x.d / x.L
+    return np.array([1.0, 0.0, 0.0])
+
+
+def alfa_redutor(e) -> float:
+    """ângulo do cone (graus): o informado ou o da geometria (meia diferença dos Ø sobre o comprimento)"""
+    r = e.redutor
+    if r.get("alfa"):
+        return float(r["alfa"])
+    return float(np.degrees(np.arctan(abs(e.od - r["od2"]) / 2 / e.L))) if e.L > 0 else 0.0
+
+
+def _redutor(m, e, i, fis, novo):
+    """redutor → DEGRAUS_REDUTOR trechos retos; cada um com o Ø e a parede do seu meio (cópia do elemento)"""
+    r = e.redutor
+    alfa = alfa_redutor(e)
+    a = e.de
+    for k in range(DEGRAUS_REDUTOR):
+        f0, f1 = k / DEGRAUS_REDUTOR, (k + 1) / DEGRAUS_REDUTOR
+        fm = (f0 + f1) / 2
+        p = fis[e.de] + f1 * (fis[e.para] - fis[e.de])
+        b = e.para if k == DEGRAUS_REDUTOR - 1 else novo(p)
+        c = copy.copy(e)
+        c.od = e.od + fm * (r["od2"] - e.od)
+        c.t = e.t + fm * (r["t2"] - e.t)
+        c.redutor = dict(r, alfa=alfa, od1=e.od, t1=e.t)
+        m.trechos.append(Trecho(a, b, Geometria(m.pos[a], m.pos[b]), c, i))
+        a = b
 
 
 def peso_linear(el, trecho_L, agua=False, fluido=True):

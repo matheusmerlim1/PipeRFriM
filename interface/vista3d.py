@@ -9,7 +9,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout
                                QWidget)
 
 COR_TUBO, COR_RIGIDO, COR_DEF, COR_ORIG = "#9fb3c8", "#d9822b", "#2f7bd6", "#c8c8c8"
-COR_APOIO = {"ANC": "#c0392b", "GUIA": "#8e44ad", "VERT": "#27ae60", "ROT": "#7f8c8d"}
+COR_APOIO = {"ANC": "#c0392b", "GUIA": "#8e44ad", "VERT": "#27ae60", "ROT": "#7f8c8d", "MOLA": "#d35400"}
+FUNDO = ("#3b4d70", "#05070d")                    # embaixo, em cima
+VISTAS = {"frente": ((0, 0, 1), (0, 1, 0)), "topo": ((0, 1, 0), (0, 0, -1)), "lateral": ((1, 0, 0), (0, 1, 0))}
 PASSOS_ARCO = 8                                   # pontos por trecho em arco
 
 
@@ -47,6 +49,8 @@ def tipo_apoio(tipo: str) -> str:
     t = tipo.upper()
     if t == "ANC":
         return "ANC"
+    if t == "MOLA":
+        return "MOLA"
     if t.startswith("R"):
         return "ROT"
     if t.lstrip("+-") == "Y":
@@ -81,7 +85,7 @@ class Vista3D(QWidget):
         v.addLayout(h)
         self.pl = QtInteractor(self, off_screen=fora_da_tela)
         v.addWidget(self.pl.interactor if hasattr(self.pl, "interactor") else self.pl, 1)
-        self.pl.set_background("white")
+        self.pl.set_background(FUNDO[0], top=FUNDO[1])      # degradê escuro, como a tela do CAESAR
         for w in (self.cb_modo,):
             w.currentIndexChanged.connect(lambda *_: self.desenhar())
         self.sp_escala.valueChanged.connect(lambda *_: self.desenhar())
@@ -96,12 +100,12 @@ class Vista3D(QWidget):
                 self.pl.enable_point_picking(callback=self._clicou, show_message=False, show_point=False)
 
     # ------------------------------------------------------------------ dados
-    def mostrar_modelo(self, mod):
+    def mostrar_modelo(self, mod, reset=True):
         from piperan.malha import montar
         self.mod, self.malha = mod, montar(mod)
         self.res = self.tensoes = None
         self._escolhido = None
-        self.desenhar(reset=True)
+        self.desenhar(reset=reset)
 
     def mostrar_resultado(self, rc):
         """rc = ResultadoCaso (deslocamentos + tensões do caso)"""
@@ -198,6 +202,11 @@ class Vista3D(QWidget):
             k = tipo_apoio(r.tipo)
             if k == "ANC":
                 g = pv.Cube(center=p, x_length=L, y_length=L, z_length=L)
+            elif k == "MOLA":                                # mola: hélice vertical acima do tubo
+                z = np.linspace(0, 2.2 * L, 120)
+                a = z / (2.2 * L) * 6 * 2 * np.pi
+                pts = np.c_[0.35 * L * np.cos(a), 0.6 * L + z, 0.35 * L * np.sin(a)] + p
+                g = pv.Spline(pts, 240).tube(radius=0.05 * L)
             elif k == "VERT":
                 d = np.array([0.0, 1.0, 0.0])
                 g = pv.Arrow(start=p - d * 1.6 * L, direction=d, scale=1.2 * L)
@@ -229,6 +238,18 @@ class Vista3D(QWidget):
         self.pl.view_isometric()
         self.pl.camera.up = (0.0, 1.0, 0.0)               # Y para cima, como o CAESAR
         self.pl.reset_camera()
+
+    def vista(self, nome):
+        """iso / frente (olhando −Z) / topo (de cima, Y para baixo na tela) / lateral (olhando −X)"""
+        if nome == "iso":
+            return self.isometrica()
+        d, up = VISTAS[nome]
+        cam = self.pl.camera
+        f = np.array(cam.focal_point, float)
+        cam.position = tuple(f + np.array(d, float) * max(cam.distance, 1.0))
+        cam.up = up
+        self.pl.reset_camera()
+        self.pl.render()
 
     def _clicou(self, ponto, *_):
         if self.malha is None or ponto is None:

@@ -2,15 +2,18 @@
 
 - Alt-SUS: mesma carga do SUS, mas com os apoios não lineares no ESTADO do caso OPE anterior (apoio que descolou
   continua solto) e sem atrito;
-- EXP: diferença algébrica de deslocamentos, esforços e reações; tensão de faixa pela eq. (17) com seção nominal;
-- admissíveis: SUS/Alt-SUS ≤ Sh; EXP ≤ SA = f(1,25 Sc + 0,25 Sh) + (Sh − SL) (liberal, como o padrão do CAESAR).
+- combinados: pelo MÉTODO do caso (piperan.combinar: ALG, SCALAR, SRSS, ABS, MAX…). ALG recalcula as tensões dos
+  esforços combinados (pressão combinada junto); os outros combinam as próprias tensões ponto a ponto;
+- EXP (ALG, La − Lb): tensão de faixa pela eq. (17) com seção nominal;
+- admissíveis: SUS/Alt-SUS ≤ Sh; OCC ≤ 1,33 Sh (B31.3 302.3.6, conferido no CAESAR: 183 400 = 1,33 × 137 895 kPa);
+  EXP ≤ SA = f(1,25 Sc + 0,25 Sh) + (Sh − SL) (liberal, como o padrão do CAESAR).
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
-from . import materiais
+from . import combinar, materiais
 from .b31_3 import Tensoes
 from .modelo import Caso, parcelas
 from .solver import Analise, Resultado
@@ -24,6 +27,7 @@ class ResultadoCaso:
     res: Resultado
     tensoes: list = field(default_factory=list)       # [TensaoPonta] (2 por trecho de tubo)
     aprovado: bool | None = None
+    pressoes: list = field(default_factory=list)      # [(fator, índice da pressão)] — ALG combina a pressão junto
 
     @property
     def pior(self):
@@ -73,19 +77,12 @@ def rodar(mod, casos=None, liberal=True, an=None) -> dict:
     out = {}
     ultimo_ope = None
     for c in casos:
-        m = RE_COMB.match(c.definicao.replace(" ", ""))
-        if m:
-            a, sinal, b = int(m[1]), m[2], int(m[3])
-            ra, rb = out[a].res, out[b].res
-            s = 1 if sinal == "+" else -1
-            r = Resultado(c.definicao)
-            r.u = {n: ra.u[n] + s * rb.u[n] for n in ra.u}
-            r.esforcos = [x + s * y for x, y in zip(ra.esforcos, rb.esforcos)]
-            r.reacoes = {k: ra.reacoes[k] + s * rb.reacoes[k] for k in ra.reacoes}
-            rc = ResultadoCaso(c, r)
-            if c.tipo.upper() == "EXP":
-                _tensoes_exp(rc, an, ts, mod, out, b, liberal)
-            out[c.numero] = rc
+        tm = combinar.termos(c.definicao)
+        if tm:
+            faltam = [n for _, n in tm if n not in out]
+            if faltam:
+                raise ValueError(f"caso {c.numero} ({c.definicao}) combina casos que não rodaram antes: {faltam}")
+            out[c.numero] = _combinado(c, tm, out, an, ts, mod, liberal)
             continue
         estados = ultimo_ope.res.estados if c.tipo.upper() == "ALT-SUS" and ultimo_ope else None
         r = an.rodar(c.definicao, estados=estados, atrito=getattr(c, "atrito", 1.0))
@@ -97,39 +94,67 @@ def rodar(mod, casos=None, liberal=True, an=None) -> dict:
     return out
 
 
+def _combinado(c, tm, out, an, ts, mod, liberal):
+    metodo = (getattr(c, "metodo", "ALG") or "ALG").upper()
+    r = combinar.resultado(metodo, [(f, out[n].res) for f, n in tm], c.definicao)
+    rc = ResultadoCaso(c, r)
+    rc.pressoes = [(f * g, ip) for f, n in tm for g, ip in out[n].pressoes]
+    tipo = c.tipo.upper()
+    if metodo != "ALG":
+        rc.tensoes = combinar.tensoes(metodo, [(f, out[n].tensoes) for f, n in tm])
+        _verificar(rc, mod, an.malha.trechos)
+    elif tipo == "EXP":
+        if len(tm) == 2:
+            _tensoes_exp(rc, an, ts, mod, out, tm[0][1], tm[1][1], liberal)
+    else:
+        _tensoes_basico(rc, an, ts, mod)
+    return rc
+
+
 def _pressao(el, ip):
     if ip is None:
         return 0.0
     return el.P_hidro if ip == "HP" else el.P[ip]
 
 
-def _tensoes_basico(rc, an, ts, mod):
-    tipo = rc.caso.tipo.upper()
-    ip = _indice_pressao(rc.caso.definicao)
+FATOR_ADM = {"SUS": 1.0, "ALT-SUS": 1.0, "OCC": 1.33, "ALT-OCC": 1.33}     # × Sh (B31.3 302.3.5(c) e 302.3.6)
+
+
+def _verificar(rc, mod, trechos):
+    """admissível de cada ponto pelo tipo do caso (SUS ≤ Sh, OCC ≤ 1,33 Sh) e aprovado/reprovado"""
+    fator = FATOR_ADM.get(rc.caso.tipo.upper())
+    if fator is None:
+        rc.aprovado = None
+        return
     ok = True
+    for tp in rc.tensoes:
+        Sh = _Sh(trechos[tp.trecho].el, mod, avisos=rc.res.avisos)[0]
+        tp.admissivel = fator * Sh if Sh else None
+        if tp.admissivel:
+            ok &= tp.codigo <= tp.admissivel
+    rc.aprovado = ok if any(t.admissivel for t in rc.tensoes) else None
+
+
+def _tensoes_basico(rc, an, ts, mod):
+    if not rc.pressoes and not combinar.termos(rc.caso.definicao):
+        rc.pressoes = [(1.0, _indice_pressao(rc.caso.definicao))]
     for i, t in enumerate(an.malha.trechos):
-        if t.el.rigido is not None:
+        if t.el.rigido is not None or t.el.junta:
             continue
-        P = _pressao(t.el, ip)
+        P = sum(f * _pressao(t.el, ip) for f, ip in rc.pressoes)
         for b in (False, True):
-            tp = ts.ponta(i, b, rc.res.esforcos[i], P=P, corroida=True)
-            if tipo in ("SUS", "ALT-SUS"):
-                tp.admissivel = _Sh(t.el, mod, avisos=rc.res.avisos)[0]
-                if tp.admissivel:
-                    ok &= tp.codigo <= tp.admissivel
-            rc.tensoes.append(tp)
-    verificou = any(t.admissivel for t in rc.tensoes)
-    rc.aprovado = ok if tipo in ("SUS", "ALT-SUS") and verificou else None
+            rc.tensoes.append(ts.ponta(i, b, rc.res.esforcos[i], P=P, corroida=True))
+    _verificar(rc, mod, an.malha.trechos)
 
 
-def _tensoes_exp(rc, an, ts, mod, out, n_sus, liberal):
+def _tensoes_exp(rc, an, ts, mod, out, n_a, n_sus, liberal):
     """EXP: SE na seção nominal; SA com o SL do caso SUS subtraído (b da diferença, ex. L2−L6 → L6)"""
     sus = out.get(n_sus)
     sl = {(x.trecho, x.no): x.codigo for x in sus.tensoes} if sus else {}
-    it = _indice_temp(out[int(RE_COMB.match(rc.caso.definicao.replace(" ", ""))[1])].caso.definicao)
+    it = _indice_temp(out[n_a].caso.definicao)
     ok = True
     for i, t in enumerate(an.malha.trechos):
-        if t.el.rigido is not None:
+        if t.el.rigido is not None or t.el.junta:
             continue
         for b in (False, True):
             tp = ts.ponta(i, b, rc.res.esforcos[i], P=0.0, corroida=False, faixa=True)
