@@ -1,7 +1,7 @@
 """Casos de carga como no CAESAR II: básicos (OPE/SUS/HYD/OCC — soma de cargas) e combinados (EXP "L8=L2-L6").
 
 - Alt-SUS: mesma carga do SUS, mas com os apoios não lineares no ESTADO do caso OPE anterior (apoio que descolou
-  continua solto) e sem atrito;
+  continua solto), com o atrito do caso (como o CAESAR);
 - combinados: pelo MÉTODO do caso (piperan.combinar: ALG, SCALAR, SRSS, ABS, MAX…). ALG recalcula as tensões dos
   esforços combinados (pressão combinada junto); os outros combinam as próprias tensões ponto a ponto;
 - EXP (ALG, La − Lb): tensão de faixa pela eq. (17) com seção nominal;
@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import combinar, materiais
-from .b31_3 import Tensoes
+from .b31_3 import Tensoes, secao_ponta
 from .modelo import Caso, parcelas
 from .solver import Analise, Resultado
 
@@ -151,22 +151,34 @@ def _verificar(rc, mod, trechos):
     rc.aprovado = ok if any(t.admissivel for t in rc.tensoes) else None
 
 
+SUSTENTADOS = {"SUS", "ALT-SUS"}
+CORROIDA = {"SUS", "ALT-SUS", "OCC"}                 # OPE, HYD e EXP: seção nominal (saída do CAESAR conferida)
+
+
 def _tensoes_basico(rc, an, ts, mod):
     if not rc.pressoes and not combinar.termos(rc.caso.definicao):
         rc.pressoes = [(1.0, _indice_pressao(rc.caso.definicao))]
+    corroida = rc.caso.tipo.upper() in CORROIDA       # como o CAESAR: corrosão só nos casos sustentados
     for i, t in enumerate(an.malha.trechos):
         if t.el.rigido is not None or t.el.junta:
             continue
         P = sum(f * _pressao(t.el, ip) for f, ip in rc.pressoes)
         for b in (False, True):
-            rc.tensoes.append(ts.ponta(i, b, rc.res.esforcos[i], P=P, corroida=True))
+            rc.tensoes.append(ts.ponta(i, b, rc.res.esforcos[i], P=P, corroida=corroida))
     _verificar(rc, mod, an.malha.trechos)
 
 
 def _tensoes_exp(rc, an, ts, mod, out, n_a, n_sus, liberal):
     """EXP: SE na seção nominal; SA com o SL do caso SUS subtraído (b da diferença, ex. L2−L6 → L6)"""
     sus = out.get(n_sus)
-    sl = {(x.trecho, x.no): x.codigo for x in sus.tensoes} if sus else {}
+    if sus is not None and sus.caso.tipo.upper() in SUSTENTADOS:
+        sl = {(x.trecho, x.no): x.codigo for x in sus.tensoes}
+    else:                     # faixa entre dois OPE (L2−L4): o CAESAR usa o MAIOR SL dos sustentados já rodados
+        sl = {}
+        for r in out.values():
+            if r.caso.tipo.upper() in SUSTENTADOS:
+                for x in r.tensoes:
+                    sl[(x.trecho, x.no)] = max(sl.get((x.trecho, x.no), 0.0), x.codigo)
     it = _indice_temp(out[n_a].caso.definicao)
     ok = True
     for i, t in enumerate(an.malha.trechos):
@@ -174,6 +186,10 @@ def _tensoes_exp(rc, an, ts, mod, out, n_a, n_sus, liberal):
             continue
         for b in (False, True):
             tp = ts.ponta(i, b, rc.res.esforcos[i], P=0.0, corroida=False, faixa=True)
+            Pa = sum(f * _pressao(t.el, ip) for f, ip in rc.pressoes)    # da combinação: L2−L6 = P2; L4−L7 = 0
+            od, t0 = secao_ponta(t.el, tp.no, b)
+            if Pa and t0 > 0:                           # informativa, como o CAESAR (seção nominal)
+                tp.circ = Pa * (od - 2 * t0) / (2 * t0)
             Sh, Sc, f = _Sh(t.el, mod, it, avisos=rc.res.avisos)
             if not Sh:
                 rc.tensoes.append(tp)

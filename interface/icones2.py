@@ -10,7 +10,7 @@ AZUL, VERM, VERDE, CINZA, LARANJA = "#1f5fa8", "#c0392b", "#2e9e44", "#555555", 
 TUBO = "#7d9cbf"
 
 NOMES2 = ["recortar", "copiar", "colar", "imprimir", "inserir_antes", "inserir_depois", "salvar_verificar",
-          "plot", "grafico", "lote", "valvula", "flange", "dinamica", "molas_projeto", "ambiente"]
+          "plot", "grafico", "lote", "valvula", "flange", "dinamica", "molas_projeto", "ambiente", "melhorias"]
 
 
 def _folha(p, x, y, w=11, h=14, cor="white"):
@@ -75,6 +75,14 @@ def desenhar2(p, nome) -> bool:
         p.drawLine(QPointF(8, 13), QPointF(12, 17)); p.drawLine(QPointF(12, 17), QPointF(11, 21))
         p.drawLine(QPointF(8, 13), QPointF(5, 17)); p.drawLine(QPointF(5, 17), QPointF(2, 18))
         p.drawLine(QPointF(9, 9), QPointF(13, 11)); p.drawLine(QPointF(9, 9), QPointF(5, 11))
+    elif nome == "melhorias":                     # lâmpada (ideia) com seta para cima (resultado melhor)
+        p.setPen(QPen(QColor("#a07800"), 1.2)); p.setBrush(QColor("#ffd84d"))
+        p.drawEllipse(QPointF(10, 9), 6.5, 6.5)
+        p.setBrush(QColor("#9aa0a6")); p.drawRect(QRectF(7, 15, 6, 5))
+        p.setPen(QPen(QColor("#666666"), 1)); p.drawLine(QPointF(7, 17.5), QPointF(13, 17.5))
+        p.setPen(QPen(QColor(VERDE), 2.4, c=Qt.RoundCap))
+        p.drawLine(QPointF(19, 21), QPointF(19, 11))
+        p.drawLine(QPointF(19, 11), QPointF(16, 14)); p.drawLine(QPointF(19, 11), QPointF(22, 14))
     elif nome == "valvula":
         p.setPen(QPen(QColor(CINZA), 1.2)); p.setBrush(QColor("#9fb0c2"))
         p.drawPolygon(QPolygonF([QPointF(3, 9), QPointF(12, 15), QPointF(3, 21)]))

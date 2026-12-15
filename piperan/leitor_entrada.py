@@ -141,6 +141,8 @@ def ler(caminho) -> Modelo:
     curvas = _curvas(sec, u)
     uniformes = _uniformes(sec, u)
     rigidos = {int(r["RIGID_PTR"]): _f(r["RIGID_WGT"]) * u["F"] for r in _tabela(sec, "RIGID DATA")}
+    redutores = {int(_f(r["RED_PTR"])): {"od2": _f(r["DIAMETER2"]) * u["D"], "t2": _f(r["THICKNESS2"]) * u["t"],
+                                         "alfa": _f(r["ALPHA"]) or None} for r in _tabela(sec, "REDUCER DATA")}
     for r in _tabela(sec, "ELEMENT DATA"):
         e = Elemento(de=int(_f(r["FROM_NODE"])), para=int(_f(r["TO_NODE"])),
                      d=np.array([_f(r[c]) for c in ("DX", "DY", "DZ")]) * u["L"],
@@ -159,6 +161,9 @@ def ler(caminho) -> Modelo:
             e.curva = curvas.get(pb)
         if pr:
             e.rigido = rigidos.get(pr, 0.0)
+        pd = int(_f(r.get("REDUCER_PTR")))
+        if redutores.get(pd, {}).get("od2", 0) > 0:
+            e.redutor = dict(redutores[pd])
         e.sif_ptr, e.aloc_ptr = int(_f(r.get("SIF_PTR"))), int(_f(r.get("ALLOW_PTR")))
         pu = int(_f(r.get("UNIFLOAD_PTR")))
         if pu in uniformes:

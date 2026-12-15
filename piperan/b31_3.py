@@ -59,6 +59,14 @@ def sif_redutor(el):
     return float(min(2.0, max(1.0, 0.5 + 0.01 * (r.get("alfa") or 0.0) * np.sqrt(D2 / t2))))
 
 
+def secao_ponta(el, no, b):
+    """(Ø, parede) na ponta: nas pontas de um redutor (nó do CAESAR, não auxiliar) vale a seção da ponta, como no CAESAR"""
+    r = el.redutor
+    if r and no > 0:
+        return (r["od2"], r["t2"]) if b else (r.get("od1", el.od), r.get("t1", el.t))
+    return el.od, el.t
+
+
 def sif_te(tipo, el, sif_in=None, sif_out=None):
     """(ii, io) do tê no nó, para os trechos do cabeçalho e do ramal"""
     if sif_in and sif_out:
@@ -127,8 +135,9 @@ class Tensoes:
         eixos = _eixos_ponta(t, b)
         f = esf[6:12] if b else -esf[0:6]                  # esforço INTERNO na seção, convenção da ponta b
         F, M = eixos @ f[:3], eixos @ f[3:]
-        tc = el.t - (el.corrosao if corroida else 0.0)
-        sec = Secao(el.od, max(tc, 1e-6))
+        od, t0 = secao_ponta(el, no, b)
+        tc = t0 - (el.corrosao if corroida else 0.0)
+        sec = Secao(od, max(tc, 1e-6))
         ii, io, eixo_in = self._sifs(t, no, eixos)
         Mg = f[3:]
         Mt = float(M[0])
@@ -143,7 +152,7 @@ class Tensoes:
         Sb = np.hypot(ii * Mi, io * Mo) / sec.Z
         St = abs(Mt) / (2 * sec.Z)
         dc = sec.di
-        Sp = P * dc ** 2 / (el.od ** 2 - dc ** 2) if P else 0.0
+        Sp = P * dc ** 2 / (od ** 2 - dc ** 2) if P else 0.0
         Sa = (abs(F[0]) if faixa else F[0]) / sec.A + Sp
         codigo = float(np.hypot(abs(Sa) + Sb, 2 * St))
         circ = P * dc / (2 * tc) if P and tc > 0 else 0.0

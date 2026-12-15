@@ -33,7 +33,8 @@ def test_abs_soma_modulos_e_occ_contra_1_33_sh():
         assert np.allclose(r[3].res.u[no], np.abs(r[1].res.u[no]) + np.abs(r[2].res.u[no]))
         assert np.allclose(r[4].res.u[no], np.hypot(r[1].res.u[no], r[2].res.u[no]))
     for k in r[1].res.reacoes:
-        assert np.allclose(r[3].res.reacoes[k], np.abs(r[1].res.reacoes[k]) + np.abs(r[2].res.reacoes[k]))
+        # carga no suporte (−reação no tubo) em módulo, como o relatório de restrições do CAESAR (L45 do caso_b)
+        assert np.allclose(-r[3].res.reacoes[k], np.abs(r[1].res.reacoes[k]) + np.abs(r[2].res.reacoes[k]))
     for a, b, s in zip(r[1].tensoes, r[2].tensoes, r[3].tensoes):
         assert s.codigo == pytest.approx(a.codigo + b.codigo)            # como o CAESAR: 12 562,7 = 5 243,4 + 7 319,3
         assert s.admissivel == pytest.approx(1.33 * a.admissivel)        # OCC = 1,33 × Sh do SUS

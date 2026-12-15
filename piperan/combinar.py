@@ -60,7 +60,9 @@ def resultado(metodo: str, partes: list, definicao: str) -> Resultado:
     r0 = partes[0][1]
     r.u = {n: _reduzir(metodo, np.array([f * p.u[n] for f, p in partes])) for n in r0.u}
     r.esforcos = [_reduzir(metodo, np.array([f * p.esforcos[i] for f, p in partes])) for i in range(len(r0.esforcos))]
-    r.reacoes = {k: _reduzir(metodo, np.array([f * p.reacoes.get(k, np.zeros(6)) for f, p in partes]))
+    # reações: combinadas como CARGA NO SUPORTE (o que o CAESAR combina e mostra) e guardadas de volta como força no
+    # tubo — no ALG dá no mesmo; no ABS/SRSS a carga no suporte sai positiva, como no relatório de restrições dele
+    r.reacoes = {k: -_reduzir(metodo, np.array([-f * p.reacoes.get(k, np.zeros(6)) for f, p in partes]))
                  for k in r0.reacoes}
     for _, p in partes:
         r.avisos += [a for a in p.avisos if a not in r.avisos]

@@ -67,6 +67,8 @@ def montar(j):
     j.abas_res = QTabWidget()
     for t, n in ((j.tab_u, "Deslocamentos"), (j.tab_r, "Reações"), (j.tab_s, "Tensões")):
         j.abas_res.addTab(t, n)
+    j.abas_res.setTabToolTip(1, "Carga do tubo NO SUPORTE (mesma convenção do relatório de restrições do CAESAR):\n"
+                                "apoio +Y segurando o peso mostra FY negativo")
     vr.addWidget(j.abas_res, 1)
 
     j.txt_log = QPlainTextEdit(readOnly=True)

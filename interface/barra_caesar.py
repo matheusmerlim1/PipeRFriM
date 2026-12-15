@@ -167,6 +167,8 @@ def montar(j, A, barra):
     j.ac_plot = A("plot", "Exportar desenho", lambda *_: exportar(j), dica="Exportar o desenho 3D (PNG)")
     j.ac_grafico = A("grafico", "Ver resultados", lambda *_: _resultados(j), dica="Resultados (tensões no 3D)")
     j.ac_lote = A("lote", "Rodar em lote", lambda *_: lote(j), dica="Salvar, verificar e rodar sem perguntas")
+    j.ac_melhorias = A("melhorias", "Melhorias…", lambda *_: _melhorias(j),
+                       dica="O que mudar no modelo para o resultado ficar melhor (cada sugestão testada)")
     j.ac_valvula = A("valvula", "Válvula", lambda *_: componente(j, "Válvula"), dica="Válvula (rígido) neste elemento")
     j.ac_flange = A("flange", "Flange", lambda *_: componente(j, "Flange"), dica="Flange (rígido) neste elemento")
     j.ac_ambiente = A("ambiente", "Parâmetros de execução…", lambda *_: j.configuracoes())
@@ -186,12 +188,17 @@ def montar(j, A, barra):
     tb = barra("Análise")
     tb.addAction(j.ac_lista)
     _botao_menu(j, tb, j.ac_verificar, [j.ac_verificar, j.ac_os])
-    tb.addActions([j.ac_lote, j.ac_casos, j.ac_rodar])
+    tb.addActions([j.ac_lote, j.ac_casos, j.ac_rodar, j.ac_melhorias])
     barra("Componentes do banco").addActions([j.ac_valvula, j.ac_flange])
     barra("Ambiente").addActions([j.ac_ambiente])
     barra("Dinâmica e molas").addActions([j.ac_dinamica, j.ac_molas])
     return [j.ac_recortar, j.ac_copiar, j.ac_colar, j.ac_ins_antes, j.ac_ins_depois, j.ac_salvar_verif, j.ac_plot,
-            j.ac_grafico, j.ac_lote, j.ac_valvula, j.ac_flange, j.ac_imprimir, j.ac_exportar]
+            j.ac_grafico, j.ac_lote, j.ac_melhorias, j.ac_valvula, j.ac_flange, j.ac_imprimir, j.ac_exportar]
+
+
+def _melhorias(j):
+    from interface import melhorias_ui
+    return melhorias_ui.abrir(j)
 
 
 def _resultados(j):
@@ -219,7 +226,11 @@ def menus(j):
     m_exi.addSeparator()
     m_exi.addMenu(j.createPopupMenu()).setText("Barras de ferramentas")
     m_fer = QMenu("&Ferramentas", j)
-    m_fer.addActions([j.ac_verificar, j.ac_salvar_verif, j.ac_lote, j.ac_plot, j.ac_imprimir])
+    m_fer.addActions([j.ac_verificar, j.ac_salvar_verif, j.ac_lote, j.ac_melhorias, j.ac_plot, j.ac_imprimir])
+    an = antes.get("Análise")
+    if an is not None and an.menu() is not None:
+        an.menu().addSeparator()
+        an.menu().addAction(j.ac_melhorias)
     ajuda = antes.get("Ajuda")
     for m in (m_exi, m_fer):
         mb.insertMenu(ajuda, m)

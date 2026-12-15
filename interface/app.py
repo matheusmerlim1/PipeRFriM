@@ -22,7 +22,7 @@ from piperan.abrir import EXTENSOES, abrir
 from piperan.casos_padrao import casos_padrao
 
 NOME = "PipeRFriM"
-VERSAO_LAYOUT = 3                     # muda quando as barras mudam (descarta o arranjo salvo antigo)
+VERSAO_LAYOUT = 4                     # muda quando as barras mudam (descarta o arranjo salvo antigo)
 
 
 class _Trabalho(QObject):
@@ -221,7 +221,7 @@ class Janela(ProjetoMixin, QMainWindow):
                                 for no, u in sorted(r.u.items()) if no > 0])
         linhas = []
         for k, rest in enumerate(self.mod.restricoes):
-            f = r.reacoes.get(k, np.zeros(6))
+            f = -r.reacoes.get(k, np.zeros(6))           # carga NO SUPORTE, como o relatório de restrições do CAESAR
             linhas.append([rest.no, rest.tipo, *map(float, f[:3]), *map(float, f[3:] / 1000.0)])
         _preencher(self.tab_r, linhas)
         _preencher(self.tab_s, [[t.trecho, t.no, float(t.codigo), t.admissivel, t.pct if t.admissivel else None,

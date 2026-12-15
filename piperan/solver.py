@@ -52,6 +52,12 @@ class Mola:
     lado: int = 0            # bidirecional com folga: +1/−1 lado em contato
     s: np.ndarray = field(default_factory=lambda: np.zeros(3))   # aderido: posição tangencial de ancoragem do atrito
     ft_sol: np.ndarray = field(default_factory=lambda: np.zeros(3))   # força de atrito no tubo na última solução
+    congelada: bool = False  # Alt-SUS: estado do OPE, apoiada onde está (a folga fechada é efeito térmico, não entra)
+
+    def deslocar(self) -> float:
+        """posição (ao longo de d) onde a mola segura o tubo: folga do lado em contato + deslocamento imposto"""
+        folga = 0.0 if self.congelada else self.folga * (self.lado if self.sentido == 0 else -1)
+        return folga + self.alvo
 
 
 @dataclass
@@ -233,11 +239,13 @@ class Analise:
                         m.alvo += c * dl[j]
         fixo = estados is not None
         if fixo:
-            for m, (ativa, lado) in zip(molas, estados):
-                m.ativa, m.lado, m.mu = ativa, lado, 0.0
+            for m, (ativa, lado) in zip(molas, estados):       # Alt-SUS: contato/folga congelados no estado do OPE;
+                m.ativa, m.lado, m.congelada = ativa, lado, True   # o atrito continua (o CAESAR roda o Alt-SUS com o
+                if ativa and m.mu > 0:                             # multiplicador do caso — saída do caso_a conferida)
+                    m.s = np.zeros(3)
         else:
             for m in molas:
-                m.ativa = m.folga == 0.0
+                m.ativa, m.congelada = m.folga == 0.0, False
         res = Resultado(definicao)
         for it in range(1, max_iter + 1):
             K = self.K.copy()
@@ -247,7 +255,7 @@ class Analise:
                 g = slice(i0, i0 + 3)
                 if m.ativa:
                     K[g, g] += m.k * np.outer(m.d, m.d)
-                    deslocar = m.folga * (m.lado if m.sentido == 0 else -1) + m.alvo
+                    deslocar = m.deslocar()
                     Ft[i0:i0 + 3] += m.k * deslocar * m.d
                     if m.mu > 0:                             # atrito: mola tangencial ancorada em s
                         for tv in _tangentes(m.d):
@@ -256,7 +264,7 @@ class Analise:
             u = np.linalg.solve(K, Ft)
             for m in molas:                     # força de atrito usada NESTA solução (é ela que vai na reação)
                 m.ft_sol = self._forca_atrito(m, u)
-            mudou = fixo is False and self._atualizar(molas, u, it)
+            mudou = self._atualizar(molas, u, it, so_atrito=fixo)
             res.iteracoes = it
             if not mudou:
                 break
@@ -265,12 +273,15 @@ class Analise:
         self._resultado(res, u, R, molas)
         return res
 
-    def _atualizar(self, molas, u, it=0) -> bool:
+    def _atualizar(self, molas, u, it=0, so_atrito=False) -> bool:
+        """so_atrito: estados de contato fixos (Alt-SUS) — só o atrito (adere/escorrega) é atualizado"""
         mudou = False
         for m in molas:
             i0 = 6 * self.idx[m.no] + (3 if m.rot else 0)
             x = float(m.d @ u[i0:i0 + 3])
-            if m.sentido:                                    # unidirecional: contato quando x ≤ −folga
+            if so_atrito:
+                pass
+            elif m.sentido:                                    # unidirecional: contato quando x ≤ −folga
                 f = -m.k * (x + m.folga) if m.ativa else 0.0   # força no tubo ao longo de +d
                 if m.ativa and f < -TOL_F:
                     m.ativa = False; mudou = True
@@ -292,7 +303,7 @@ class Analise:
                 # MAX_ITER = 1000. Testados e DESCARTADOS em 14/dez (não convergem ou mudam o equilíbrio no caso_a/
                 # caso_b): μN constante ao escorregar (com e sem mola ⟂ = tangente consistente), modo híbrido e
                 # aceleração de Aitken. Não trocar sem rodar test_contra_caesar e test_leitor_c2.
-                N = abs(m.k * (x + (m.folga if m.sentido else -m.lado * m.folga)))
+                N = abs(m.k * (x - m.deslocar() + m.alvo))
                 ut = u[i0:i0 + 3] - x * m.d
                 tr = ut - m.s
                 lim = m.mu * N / K_ATRITO
@@ -326,7 +337,7 @@ class Analise:
                 continue
             i0 = 6 * self.idx[m.no] + (3 if m.rot else 0)
             x = float(m.d @ u[i0:i0 + 3])
-            deslocar = m.folga * (m.lado if m.sentido == 0 else -1) + m.alvo
+            deslocar = m.deslocar()
             f = -m.k * (x - deslocar) * m.d + (m.ft_sol if m.mu > 0 else 0.0) + m.pre * m.d
             reac[3 if m.rot else 0:6 if m.rot else 3] += f
         res.estados = [(m.ativa, m.lado) for m in molas]
