@@ -32,6 +32,8 @@ class ProjetoMixin:
     def novo_projeto(self, caminho=None):
         if not self._pode_descartar():
             return
+        if not isinstance(caminho, (str, Path)):         # o botão manda o bool "checked" (era o bug: não abria nada)
+            caminho = None
         if caminho is None:
             caminho, _ = QFileDialog.getSaveFileName(self, "Novo projeto — nome e pasta", self.cfg.value("pasta", ""),
                                                      "Projeto PipeRFriM (*.pfm)")
@@ -140,7 +142,20 @@ class ProjetoMixin:
     def refazer(self):
         return self.desfazer(+1)
 
+    def _igual_ao_guardado(self):
+        """o modelo é o mesmo do último passo do histórico? (gravar a entrada sem mudar nada — navegar, verificar,
+        salvar — não pode sujar o projeto nem apagar os resultados)"""
+        import pickle
+        if getattr(self, "_restaurando", False) or self.mod is None or not getattr(self, "_hist", None):
+            return False
+        try:
+            return pickle.dumps(self.mod) == pickle.dumps(self._hist[self._hist_pos])
+        except Exception:  # noqa: BLE001 — não deu para comparar: trata como mudança
+            return False
+
     def _mudou(self):
+        if self._igual_ao_guardado():
+            return
         self._guardar()
         self.sujo = True
         self._titulo()
@@ -178,6 +193,7 @@ class ProjetoMixin:
         if d.exec():
             self.resultados = {}
             self._listar_casos()
+            self._guardar()
             self.sujo = True
             self._titulo()
             self.log(f"{len(self.mod.casos)} casos de carga.")

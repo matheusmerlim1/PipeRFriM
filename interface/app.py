@@ -3,6 +3,7 @@ verificação opcional pelo OpenSees; ao abrir, procura versão nova no GitHub (
 from __future__ import annotations
 
 import copy
+import os
 import sys
 import threading
 import traceback
@@ -41,7 +42,8 @@ class Janela(ProjetoMixin, QMainWindow):
     def __init__(self, arquivo=None, fora_da_tela=False):
         super().__init__()
         self.fora_da_tela = fora_da_tela
-        self.cfg = QSettings("PipeRFriM", NOME)
+        ini = os.environ.get("PIPERFRIM_CONFIG")             # testes: arquivo próprio, nunca o registro do usuário
+        self.cfg = QSettings(ini, QSettings.IniFormat) if ini else QSettings("PipeRFriM", NOME)
         self.mod = None
         self.resultados = {}
         self.caminho = None
@@ -159,7 +161,8 @@ class Janela(ProjetoMixin, QMainWindow):
             return
         if rel:
             self.log(molas.texto(rel))
-        self.log(f"Rodando {len(self.mod.casos)} casos (motor de flexibilidade)…")
+        self._guardar()                                    # casos padrão/molas entram no histórico (senão o próximo
+        self.log(f"Rodando {len(self.mod.casos)} casos (motor de flexibilidade)…")   # gravar da entrada apagava os resultados)
         self.ac_rodar.setEnabled(False)
         self._trab = _Trabalho()
         self._trab.pronto.connect(self._rodou)

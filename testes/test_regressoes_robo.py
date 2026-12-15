@@ -88,3 +88,17 @@ def test_reacoes_do_caesar_somadas_por_no():
                         {"NODE NUM": 10, "FX": 6.0, "FY": 0.0, "FZ": 0.0}]}
     r = reacoes_por_no(rr)
     assert np.allclose(r[8], [-11, -4392, -4931]) and np.allclose(r[10], [6, 0, 0])
+
+
+def test_excluir_religa_o_seguinte_e_mantem_a_restricao():
+    """cenário: Inserir antes + Excluir trocava o nó 10 por 11 e apagava a ancoragem do nó 10"""
+    from piperan.modelo import Restricao
+    m = PJ.novo("x")
+    m.elementos[0].d = np.array([3000.0, 0, 0])
+    PJ.continuar(m, 0)
+    m.elementos[1].d = np.array([0, 0, 3000.0])
+    m.restricoes = [Restricao(no=10, tipo="ANC"), Restricao(no=30, tipo="ANC")]
+    for depois in (False, True):
+        PJ.excluir(m, ED.inserir(m, 0, depois))
+        assert [(e.de, e.para) for e in m.elementos] == [(10, 20), (20, 30)]
+        assert sorted(r.no for r in m.restricoes) == [10, 30]

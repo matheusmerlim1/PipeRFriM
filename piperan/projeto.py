@@ -134,6 +134,10 @@ def continuar(mod: Modelo, i: int | None = None) -> int:
 
 def excluir(mod: Modelo, i: int):
     e = mod.elementos.pop(i)
+    seg = mod.elementos[i] if i < len(mod.elementos) else None
+    if seg is not None and seg.de == e.para and not any(e.para in (x.de, x.para) for x in mod.elementos
+                                                        if x is not seg):
+        seg.de = e.de                  # religa o seguinte no nó de início (senão o nó DE e a restrição nele sumiam)
     nos = {n for x in mod.elementos for n in (x.de, x.para)}
     mod.restricoes = [r for r in mod.restricoes if r.no in nos]
     mod.forcas = {n: v for n, v in mod.forcas.items() if n in nos}
