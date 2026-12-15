@@ -134,3 +134,41 @@ def test_metodo_de_combinacao_dos_casos():
     casos = {c.numero: c for c in ler_c2(D / "caso_b" / PARES["caso_b"]).casos}
     assert casos[29].metodo == "ALG" and casos[45].metodo == "ABS" and casos[60].metodo == "ABS"
     assert casos[26].metodo == "ALG"
+
+
+def test_reducoes_e_cargas_uniformes_iguais_as_do_mc_input(par):
+    """15/dez: o .C2 ignorava calado a tabela de reduções (17) e a de cargas uniformes (6) — o redutor virava tubo
+    reto e U1..U9 sumiam. Agora: mesmos valores do MC_INPUT (herança de campo vazio na ordem dos elementos)."""
+    _, a, b, _ = par
+    for ea, eb in zip(a.elementos, b.elementos):
+        assert (ea.redutor is None) == (eb.redutor is None), (ea.de, ea.para)
+        if ea.redutor:
+            assert np.isclose(ea.redutor["od2"], eb.redutor["od2"]) and np.isclose(ea.redutor["t2"], eb.redutor["t2"])
+            assert ea.redutor["alfa"] == eb.redutor["alfa"]
+        for x, y in zip(ea.uniforme, eb.uniforme):
+            assert (x is None) == (y is None), (ea.de, ea.para)
+            if x:
+                assert x[1] == y[1] and np.allclose(x[0], y[0], rtol=1e-5, atol=1e-7), (ea.de, ea.para, x, y)
+    assert any(e.redutor for e in a.elementos) or any(u for e in a.elementos for u in e.uniforme)
+
+
+def test_c2_de_versao_anterior_reducao_com_5_palavras():
+    """.C2 de versão anterior do CAESAR (cabeçalho 27, 1000): registro de redução com 5 palavras (e tabela 16 com
+    13) — antes: 'tabela auxiliar 16 … formato não decodificado' e, sem a 16, T ambiente/fatores lidos fora do lugar.
+    Monta o formato antigo a partir do caso C (corta as 5 últimas palavras de cada redução) e confere."""
+    from piperan.caesar import leitor_c2 as L
+    d = D / "caso_c" / "modelo.C2"
+    if not d.exists():
+        pytest.skip("dados locais ausentes")
+    b = L.arquivos(d)["._A"]
+    A = L._A(b)
+    assert A.cont[16] == 0 and A.cont[17] == 3 and A.tam[17] == 10
+    fim = L.CAB + 464 * A.n
+    i0 = fim + 4 * A.ini[17]
+    reg = [b[i0 + 40 * k:i0 + 40 * k + 20] for k in range(3)]
+    velho = np.frombuffer(b"".join([b"\x1b\x00\xe8\x03", b[4:i0], *reg, b[i0 + 120:]]), np.uint8).tobytes()
+    V = L._A(velho)
+    assert V.tam[17] == 5 and V.fixo == A.fixo - 60
+    assert V.t_amb == pytest.approx(A.t_amb) and np.allclose(V.fat, A.fat)
+    for k in range(1, 4):
+        assert np.allclose(V.tabela(17, k), A.tabela(17, k)[:5])

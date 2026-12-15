@@ -189,6 +189,27 @@ def _eixo_no(mod: Modelo, no: int):
     return None
 
 
+def direcoes_guias(mod: Modelo) -> list:
+    """direção (cossenos) de GUI (⟂ ao tubo, na horizontal) e LIM (ao longo do tubo) pelo eixo do tubo no nó;
+    devolve os erros. Chamada pelo Verificar e pelo motor (quem roda direto, sem o Verificar, também funciona)"""
+    erros = []
+    for r in mod.restricoes:
+        if r.tipo in ("GUI", "LIM"):
+            ax = _eixo_no(mod, r.no)
+            if ax is None:
+                erros.append(f"restrição {r.tipo} no nó {r.no}: nó sem tubo")
+                continue
+            if r.tipo == "LIM":
+                r.cos = tuple(float(x) for x in ax)
+            else:
+                h = np.cross([0.0, 1.0, 0.0], ax)       # ⟂ ao tubo, na horizontal
+                if np.linalg.norm(h) < 1e-6:
+                    erros.append(f"guia no nó {r.no}: tubo vertical — use X e Z")
+                    continue
+                r.cos = tuple(float(x) for x in h / np.linalg.norm(h))
+    return erros
+
+
 def preparar(mod: Modelo) -> list:
     """completa o que o analisador precisa e devolve a lista de erros (vazia = pode rodar)"""
     from .caesar import cmat
@@ -220,20 +241,7 @@ def preparar(mod: Modelo) -> list:
             erros.append(f"{nome}: redutor precisa de Ø2, parede 2 e comprimento")
         if e.junta and any((e.junta.get(c) or 0) < 0 for c in ("ka", "kt", "kb", "kr", "id_ef")):
             erros.append(f"{nome}: rigidez da junta negativa")
-    for r in mod.restricoes:
-        if r.tipo in ("GUI", "LIM"):
-            ax = _eixo_no(mod, r.no)
-            if ax is None:
-                erros.append(f"restrição {r.tipo} no nó {r.no}: nó sem tubo")
-                continue
-            if r.tipo == "LIM":
-                r.cos = tuple(float(x) for x in ax)
-            else:
-                h = np.cross([0.0, 1.0, 0.0], ax)       # ⟂ ao tubo, na horizontal
-                if np.linalg.norm(h) < 1e-6:
-                    erros.append(f"guia no nó {r.no}: tubo vertical — use X e Z")
-                    continue
-                r.cos = tuple(float(x) for x in h / np.linalg.norm(h))
+    erros += direcoes_guias(mod)
     nos = _nos_usados(mod)                          # suporte em nó de curva (18, 19…) existe
     for r in mod.restricoes:
         if r.no not in nos:

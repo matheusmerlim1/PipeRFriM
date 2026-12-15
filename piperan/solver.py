@@ -148,6 +148,9 @@ class Analise:
             K[np.ix_(g, g)] += Ke
             self.el.append((Ke, Kbb, C, g))
         self.K = K
+        from .projeto import direcoes_guias
+        if any(r.tipo in ("GUI", "LIM") and not any(r.cos) for r in mod.restricoes):
+            direcoes_guias(mod)                         # rodar sem o Verificar: a direção sai do eixo do tubo
         self.molas_base = _molas(mod)
 
     def _gl(self, a, b):

@@ -66,8 +66,11 @@ def comparar(a, b, adm=True):
         if x.junta:
             for c in ("ka", "kt", "kb", "kr", "id_ef"):
                 assert np.isclose(x.junta.get(c) or 0, y.junta.get(c) or 0, rtol=1e-5), (k, c)
+        nulo = lambda q: q is None or not np.any(q[0])              # vetor (0, 0, 0) = sem carga (o .CII não grava)
         for u, v in zip(x.uniforme, y.uniforme):
-            assert (u is None) == (v is None), k
+            assert nulo(u) == nulo(v), k
+            if nulo(u):
+                continue
             if u is not None:
                 assert u[1] == v[1] and np.allclose(u[0], v[0], rtol=1e-5, atol=1e-12), k
         if adm:

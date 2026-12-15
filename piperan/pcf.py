@@ -278,6 +278,11 @@ def converter(caminho_pcf) -> tuple[Modelo, list]:
             tipos = {a["tipo"] for a, _ in arestas}
             if "rigido" in tipos and tipos <= {"rigido", "neutro"}:
                 e.rigido = peso * G
+            if tipos == {"reducao"}:                  # REDUCER: Ø/parede do TO pelo bore da outra ponta (como o
+                bore1 = ult["bb"] if ult["b"] == j else ult["ba"]       # PCFInterface: teste1, 6"→10")
+                od2, t2 = od_parede(bore1)
+                if abs(od2 - e.od) > 0.1:
+                    e.redutor = {"od2": od2, "t2": t2, "alfa": None}
             mod.elementos.append(e)
             livres = [q for q in inc[j] if q not in usadas]
             if not livres:

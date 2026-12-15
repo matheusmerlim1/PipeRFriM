@@ -1,4 +1,8 @@
 import os
+
+# 15/dez: o OpenBLAS multithread travava np.linalg.solve dentro do pytest (caso B: >20 min; com 1 thread, 13 s)
+for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
 import pathlib
 import tempfile
 import sys

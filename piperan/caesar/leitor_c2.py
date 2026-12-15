@@ -29,7 +29,8 @@ Palavras de 4 bytes, little endian; −1,0101 = em branco; −2,0202 = 'M' (meio
                    24–31/32–39 curva de fadiga (layout = ALLOWBLS do .CII; só Sc/Sh1 vistos com valor)
      10 SIF/tês (60 = 2 × 30): 0 nó 1 tipo 2 SIF in 3 SIF out 14 pad (2/3/14 não confirmados) 26 NC 27 nó do ramal
      11 (25)  12 hangers (20 por hanger + 11 de controle)  13 (34)  15 (104)  17 redução (10: 0 D2 1 t2 …)
-     — tamanhos de 4, 5, 11, 12, 13, 15 deduzidos pelo total dos arquivos de exemplo; o leitor só USA 0, 1, 3, 9, 10.
+     — tamanhos de 4, 5, 11, 12, 13, 15 deduzidos pelo total dos arquivos de exemplo; o leitor USA 0, 1, 3, 6, 9, 10, 17
+       (4, 5, 8 com registros → aviso: não lidos; 7 vento: os casos WIN já são pulados).
   Depois das tabelas, bloco fixo de 5 626 bytes: palavra 9 = T ambiente; 22–43 = 22 fatores inglês → usuário
      (comprimento, força, massa, mom. ent., mom. saída, tensão, temp. ×, temp. +, pressão, E, dens. tubo, isolamento,
      fluido, rig. transl., rig. rot., carga unif., g, vento, elevação, composto, diâmetro, espessura), rótulos, títulos.
@@ -53,6 +54,9 @@ from .casos_c2 import ler_casos
 VAZIO, MEIO, CURTO = -1.0101, -2.0202, -4.0404
 CAB, REG = 108, 116
 TAM = {0: 15, 1: 5, 3: 102, 4: 110, 5: 100, 6: 36, 7: 6, 9: 153, 10: 60, 11: 25, 13: 34, 15: 104, 17: 10}
+# .C2 de versão anterior (cabeçalho int16 27, 1000): redução com 5 palavras e tabela 16 (não usada) com 13 — deduzido
+# de 5 arquivos reais (os fatores de unidade e a T ambiente caem no lugar do bloco fixo só com esses tamanhos)
+TAM_1000 = {**TAM, 16: 13, 17: 5}
 BLOCO_FIXO, REG_MAT = 5626, 1384
 # código de restrição do ._A -> RES_TYPEID do MC_INPUT (leitor_entrada.TIPO_RESTRICAO)
 TIPO_C2 = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 15: 12, 16: 13, 17: 14, 18: 15, 19: 16, 20: 17}
@@ -92,6 +96,13 @@ def arquivos(c2) -> dict:
     return out
 
 
+def _od_padrao(od_mm):
+    """Ø externo de tubo B36.10 (até 12" pela tabela; ≥ 14" = NPS × 25,4)"""
+    if od_mm >= 350.0:
+        return abs(od_mm / 25.4 - round(od_mm / 25.4)) < 0.05
+    return any(abs(d - od_mm) <= 1.0 for _, d in NPS_OD)
+
+
 def nps(od_mm):
     if od_mm >= 350.0:
         return od_mm / 25.4
@@ -108,6 +119,7 @@ class _A:
     def __init__(self, b: bytes):
         self.b = b
         cab = np.frombuffer(b[4:CAB], "<i4")
+        self.tam = TAM_1000 if tuple(np.frombuffer(b[:4], "<i2")) == (27, 1000) else TAM
         self.n = int(cab[7])
         self.cont = [int(x) for x in cab[8:26]]
         fim = CAB + 464 * self.n
@@ -121,8 +133,8 @@ class _A:
                 continue
             if s == 12:
                 pos += 20 * c + 11
-            elif s in TAM:
-                pos += TAM[s] * c
+            elif s in self.tam:
+                pos += self.tam[s] * c
             else:
                 raise ValueError(f".C2: tabela auxiliar {s} com {c} registros — formato não decodificado")
         self.fixo = fim + 4 * pos
@@ -130,7 +142,7 @@ class _A:
 
     def tabela(self, s, k):
         """registro k (1-based) da tabela s"""
-        w = TAM[s]
+        w = self.tam[s]
         a = self.ini[s] + w * (k - 1)
         return self.f[a:a + w]
 
@@ -163,6 +175,7 @@ def _unidades(fat):
     L, F, S, TC, T0, P, E, rt, ri, rf, K, D, t = (fat[i] for i in (0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 21))
     u = {"L": POL / L, "F": LBF / F, "S": PSI / S, "P": PSI / P, "E": PSI / E, "rho_t": LB_IN3 / rt,
             "rho_i": LB_IN3 / ri, "rho_f": LB_IN3 / rf, "K": LBF / POL / K, "D": POL / D, "t": POL / t,
+            "U": LBF / POL / fat[15],
             "T": _temperatura(TC, T0)}
     # fator ≈ 1 (mesma unidade, só ruído do float32 gravado) -> 1 exato
     return {k: (1.0 if k != "T" and abs(v - 1) < 1e-6 else v) for k, v in u.items()}
@@ -253,6 +266,23 @@ def _elementos(A, u, nomes, linhas):
     return out
 
 
+def _uniforme(w, campos, u):
+    """registro da carga uniforme: 9 × (UX UY UZ UTYPE); campo vazio herda (na ordem dos elementos); vetor todo
+    vazio = sem carga; UTYPE 1 = em g (× peso), senão força/comprimento"""
+    out = []
+    for q in range(9):
+        for j in range(4):
+            if not _vazio(w[4 * q + j]):
+                campos[q][j] = float(w[4 * q + j])
+        ux, uy, uz, ut = campos[q]
+        if ux is None and uy is None and uz is None:
+            out.append(None)
+            continue
+        em_g = bool(ut and ut > 0.5)
+        out.append((np.array([ux or 0.0, uy or 0.0, uz or 0.0]) * (1.0 if em_g else u["U"]), em_g))
+    return out
+
+
 def _curva(A, k, el, u):
     w = A.tabela(0, k)
     if _vazio(w[0]):
@@ -281,7 +311,8 @@ def _restricoes(A, k, u, tags):
             continue
         no, cod = int(round(s[0])), int(round(s[1]))
         if cod not in TIPO_C2:
-            raise ValueError(f".C2: tipo de restrição {cod} no nó {no} não decodificado")
+            raise ValueError(f".C2: tipo de restrição {cod} no nó {no} não decodificado — exporte o .CII (neutro) "
+                             "no CAESAR e abra o .CII")
         rig = _v(s[2], None)
         rid = int(s[9:10].view("<i4")[0])
         out.append(Restricao(no=no, tipo=TIPO_NOME[TIPO_C2[cod]], rigidez=rig * u["K"] if rig and rig > 0 else None,
@@ -326,6 +357,8 @@ def ler_c2(caminho_c2) -> Modelo:
     mod = Modelo(nome=os.path.splitext(os.path.basename(caminho_c2))[0], t_ambiente=u["T"](A.t_amb))
     mod.coords = {no: xyz * u["L"] for no, xyz in A.pontos}
     mod.elementos = _elementos(A, u, nomes, linhas)
+    uni_campos = [[None] * 4 for _ in range(9)]           # UX UY UZ UTYPE herdados de um ponteiro ao seguinte
+    uni_atual = None
     for k, el in enumerate(mod.elementos):
         p = A.P[k]
         if p[0]:
@@ -339,6 +372,25 @@ def ler_c2(caminho_c2) -> Modelo:
         if p[9]:
             mod.admissiveis.setdefault(int(p[9]), _admissivel(A, int(p[9]), u))
         el.aloc_ptr = int(p[9])
+        if p[17]:
+            w = A.tabela(17, int(p[17]))
+            od2 = float(w[0]) * u["D"] if not _vazio(w[0]) else 0.0
+            if _od_padrao(od2):
+                prox = next((x for x in mod.elementos[k + 1:k + 2] if x.de == el.para), el)
+                el.redutor = {"od2": od2, "t2": _v(w[1]) * u["t"] if not _vazio(w[1]) else prox.t,
+                              "alfa": None if _vazio(w[2]) or not w[2] else float(w[2])}
+            elif od2 > 0:                         # (PCFInterface: registro com 8,18 / 25 — layout que não conhecemos)
+                warnings.warn(f".C2: redução {el.de}–{el.para} com Ø2 {od2:.1f} mm fora da B36.10 — não lida "
+                              "(fica tubo reto); confira no CAESAR")
+        if p[6]:
+            uni_atual = _uniforme(A.tabela(6, int(p[6])), uni_campos, u)
+        if uni_atual is not None:                 # sem ponteiro: herda do elemento anterior (como o CAESAR)
+            el.uniforme = list(uni_atual)
+    ignorados = [nome for s, nome in ((4, "deslocamentos impostos"), (5, "forças/momentos"),
+                                      (8, "offsets")) if A.cont[s]]
+    if ignorados:
+        warnings.warn(f".C2 com {', '.join(ignorados)}: tabela ainda não decodificada — NÃO lidos; abra o "
+                      "MC_INPUT.TXT ou o .CII do mesmo job para tê-los")
     atual = 0
     for el in mod.elementos:                      # ALLOW_PTR só aparece onde muda (como no leitor_entrada)
         atual = el.aloc_ptr or atual

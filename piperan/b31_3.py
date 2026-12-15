@@ -91,6 +91,11 @@ class Tensoes:
         self.mod = analise.mod
         self.tes = {i.no: i for i in self.mod.intersecoes}
         self.plano_te = self._planos_tes()
+        self.cabecalho = {}                                # B31.3 D300: T̄ e r2 do tubo "de mesma bitola" do tê
+        for t in self.an.malha.trechos:                    # (o cabeçalho) — o mesmo SIF nas 3 pontas, também no
+            for no in (t.a, t.b):                          # ramal de redução
+                if no in self.tes and (no not in self.cabecalho or t.el.od > self.cabecalho[no].od):
+                    self.cabecalho[no] = t.el
 
     def _planos_tes(self):
         """normal do plano de cada tê (cabeçalho × ramal), pelas direções dos trechos que chegam ao nó"""
@@ -123,7 +128,7 @@ class Tensoes:
             return ii, io, eixos[2]                       # no plano da curva = momento em torno da binormal
         if no in self.tes:
             te = self.tes[no]
-            ii, io = sif_te(te.tipo, t.el, te.sif_in, te.sif_out)
+            ii, io = sif_te(te.tipo, self.cabecalho.get(no, t.el), te.sif_in, te.sif_out)
             return ii, io, self.plano_te.get(no)
         return 1.0, 1.0, None
 
