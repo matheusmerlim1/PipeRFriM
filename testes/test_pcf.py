@@ -138,12 +138,9 @@ def test_igual_ao_pcfinterface(p, c2):
         pytest.skip("cmat.BIN ausente")
     nosso, _ = pcf.converter(D / p)
     ref = ler_c2(D / c2)
-    # 15/dez: REDUCER do PCF vira redutor (antes: tubo reto). Onde o .C2 do PCFInterface tem redução legível (teste1),
-    # a nossa tem o mesmo Ø2; no 1001-P o registro de redução tem layout desconhecido (o leitor avisa e não usa)
+    # 15/dez: REDUCER do PCF vira redutor (antes: tubo reto) — o mesmo Ø/Ø2 que o PCFInterface gravou no .C2
     red = lambda m: sorted((round(e.od), round(e.redutor["od2"])) for e in m.elementos if e.redutor)   # mm inteiros
-    assert set(red(ref)) <= set(red(nosso))
-    if "teste1" in p:
-        assert red(nosso) == red(ref) == [(168, 273)]
+    assert red(nosso) == red(ref) and red(ref)
     for m in (nosso, ref):                                       # o resto: geometria
         for e in m.elementos:
             e.redutor = None

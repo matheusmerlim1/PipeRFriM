@@ -236,6 +236,8 @@ def peso_linear(el, trecho_L, agua=False, fluido=True):
     rho_f = 1.0e-6 if agua else el.rho_fluido
     fl = rho_f * np.pi / 4 * sec.di ** 2 if (fluido or agua) else 0.0
     iso = el.rho_isol * np.pi / 4 * ((el.od + 2 * el.t_isol) ** 2 - el.od ** 2)
-    if el.rigido is not None:
-        return (el.rigido / trecho_L if trecho_L > 0 else 0.0) + (fl * G if el.rigido > 0 else 0.0)
+    if el.rigido is not None:                   # ajuda do CAESAR ("Insulation Weight on Rigid Elements"): peso
+        if el.rigido <= 0:                      # informado + fluido + 1,75 × isolamento do tubo equivalente;
+            return 0.0                          # rígido de peso zero = sem peso nenhum
+        return (el.rigido / trecho_L if trecho_L > 0 else 0.0) + (fl + 1.75 * iso) * G
     return (el.rho_tubo * sec.A + iso + fl) * G

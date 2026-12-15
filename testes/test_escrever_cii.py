@@ -280,3 +280,12 @@ def test_salvar_como_cii_pela_tela(tmp_path):
     assert "Exportado para o CAESAR II" in j.txt_log.toPlainText()
     assert j.salvar_como(str(tmp_path / "outro.pfm")) and j.caminho.suffix == ".pfm"
     j.close()
+
+
+def test_nome_de_elemento_com_espaco_ida_e_volta(tmp_path):
+    """15/dez: nome com espaço ("Flange Pair", do .c2db) quebrava a releitura do .CII: int('Flange')"""
+    m = _modelo_do_zero()
+    m.elementos[0].nome, m.elementos[1].nome, m.elementos[1].linha = "Flange Pair", "Valvula 3 vias A", "L 01 B"
+    b, _, _ = _ida_e_volta(m, tmp_path)
+    assert [e.nome for e in b.elementos[:2]] == ["Flange Pair", "Valvula 3 vias A"] and b.elementos[1].linha == "L 01 B"
+    assert [len(e.d) for e in b.elementos] == [3] * len(m.elementos)

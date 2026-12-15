@@ -28,7 +28,7 @@ Palavras de 4 bytes, little endian; −1,0101 = em branco; −2,0202 = 'M' (meio
      8 offsets: desconhecido   9 admissíveis (153): 0 Sc 1–3 Sh1–3 4–6 f1–3 11 código 12–17 Sh4–9 18–23 f4–9
                    24–31/32–39 curva de fadiga (layout = ALLOWBLS do .CII; só Sc/Sh1 vistos com valor)
      10 SIF/tês (60 = 2 × 30): 0 nó 1 tipo 2 SIF in 3 SIF out 14 pad (2/3/14 não confirmados) 26 NC 27 nó do ramal
-     11 (25)  12 hangers (20 por hanger + 11 de controle)  13 (34)  15 (104)  17 redução (10: 0 D2 1 t2 …)
+     11 (25)  12 hangers (20 por hanger; + 11 de controle no FIM das tabelas)  13 (34)  15 (100)  17 redução (10: 0 D2 1 t2 …)
      — tamanhos de 4, 5, 11, 12, 13, 15 deduzidos pelo total dos arquivos de exemplo; o leitor USA 0, 1, 3, 6, 9, 10, 17
        (4, 5, 8 com registros → aviso: não lidos; 7 vento: os casos WIN já são pulados).
   Depois das tabelas, bloco fixo de 5 626 bytes: palavra 9 = T ambiente; 22–43 = 22 fatores inglês → usuário
@@ -53,7 +53,7 @@ from .casos_c2 import ler_casos
 
 VAZIO, MEIO, CURTO = -1.0101, -2.0202, -4.0404
 CAB, REG = 108, 116
-TAM = {0: 15, 1: 5, 3: 102, 4: 110, 5: 100, 6: 36, 7: 6, 9: 153, 10: 60, 11: 25, 13: 34, 15: 104, 17: 10}
+TAM = {0: 15, 1: 5, 3: 102, 4: 110, 5: 100, 6: 36, 7: 6, 9: 153, 10: 60, 11: 25, 13: 34, 15: 100, 17: 10}
 # .C2 de versão anterior (cabeçalho int16 27, 1000): redução com 5 palavras e tabela 16 (não usada) com 13 — deduzido
 # de 5 arquivos reais (os fatores de unidade e a T ambiente caem no lugar do bloco fixo só com esses tamanhos)
 TAM_1000 = {**TAM, 16: 13, 17: 5}
@@ -132,11 +132,13 @@ class _A:
             if c == 0:
                 continue
             if s == 12:
-                pos += 20 * c + 11
+                pos += 20 * c                # (+ 11 palavras de controle dos cabides — DEPOIS da última tabela:
             elif s in self.tam:
                 pos += self.tam[s] * c
             else:
                 raise ValueError(f".C2: tabela auxiliar {s} com {c} registros — formato não decodificado")
+        if self.cont[12]:                    # 1001-P: reduções (tab. 17) achadas 11 palavras antes do que se lia)
+            pos += 11
         self.fixo = fim + 4 * pos
         self._coords_materiais()
 

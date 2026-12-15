@@ -46,7 +46,10 @@ def _inteiros_elemento(nz, k, j):
     m, textos, ints = k + 9, [], []
     while m < j and not RE_REAL.match(nz.L[m]):
         t = nz.L[m].split(None, 1)
-        if t and t[0].isdigit() and len(nz.L[m].split()) <= 2 and not (len(t) == 2 and t[1].strip().lstrip("-").isdigit()):
+        texto = t and t[0].isdigit() and len(t) == 2 and len(t[1].strip()) == int(t[0]) and len(t[1].split()) > 1 \
+            and not all(x.lstrip("-").isdigit() for x in t[1].split())
+        if texto or (t and t[0].isdigit() and len(nz.L[m].split()) <= 2          # "11 Flange Pair": o nº é o tamanho
+                     and not (len(t) == 2 and t[1].strip().lstrip("-").isdigit())):  # do texto (nome com espaço)
             textos.append(t[1].strip() if len(t) == 2 else "")
         elif t:
             ints.append([int(x) for x in nz.L[m].split()])

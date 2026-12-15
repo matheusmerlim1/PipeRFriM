@@ -11,8 +11,8 @@ OCASIONAL: SL + ocasional ≤ 1,33 Sh (verificação no caso OCC combinado).
 
 SIF (Tabela D300 da B31.3-2018; o CAESAR 14 com a B31.3-2022 usa a B31J nos tês — pendente obter a norma):
   curva: h = T·R/r2², k = 1,65/h, ii = 0,9/h^(2/3), io = 0,75/h^(2/3)  (≥ 1; só nos trechos do ARCO); Nota 7 (pressão)
-  tê forjado B16.9 (tipo 3) / inserto contorno: h = 3,1·T/r2;  sem reforço (2): h = T/r2;
-  io = 0,9/h^(2/3), ii = 0,75·io + 0,25; SIF informado no modelo tem prioridade.
+  tês 1–6: ver sif_te (reforçado, sem reforço, B16.9, sweepolet, weldolet, extrudado);
+  io = 0,9/h^(2/3), ii = 0,75·io + 0,25 (weldolet: ii = io); SIF informado no modelo tem prioridade.
 """
 from __future__ import annotations
 
@@ -67,16 +67,23 @@ def secao_ponta(el, no, b):
     return el.od, el.t
 
 
-def sif_te(tipo, el, sif_in=None, sif_out=None):
-    """(ii, io) do tê no nó, para os trechos do cabeçalho e do ramal"""
+def sif_te(tipo, el, sif_in=None, sif_out=None, t_pad=0.0):
+    """(ii, io) do tê no nó (Tabela D300; T̄ e r2 do cabeçalho), para os trechos do cabeçalho e do ramal:
+    1 reforçado: h = (T̄ + Tr/2)^2,5 / (T̄^1,5·r2), Tr ≤ 1,5 T̄ (sem chapa = 2, como o CAESAR); 2 sem reforço: T̄/r2;
+    3 tê B16.9 e 4 inserto de contorno (sweepolet): 3,1 T̄/r2; 5 derivação soldada integralmente reforçada (weldolet):
+    3,3 T̄/r2 com ii = io; 6 extrudado: (1 + rx/r2)·T̄/r2 — sem rx no modelo, rx = 0 (a favor da segurança)"""
     if sif_in and sif_out:
         return sif_in, sif_out
     T, r2 = el.t, (el.od - el.t) / 2
-    h = {3: 3.1 * T / r2, 2: T / r2}.get(tipo)
+    if tipo == 1:
+        tr = min(max(t_pad or 0.0, 0.0), 1.5 * T)
+        h = (T + tr / 2) ** 2.5 / (T ** 1.5 * r2)
+    else:
+        h = {2: T / r2, 3: 3.1 * T / r2, 4: 3.1 * T / r2, 5: 3.3 * T / r2, 6: T / r2}.get(tipo)
     if h is None:
-        return 1.0, 1.0
+        return sif_in or 1.0, sif_out or 1.0
     io = max(0.9 / h ** (2 / 3), 1.0)
-    ii = max(0.75 * io + 0.25, 1.0)
+    ii = io if tipo == 5 else max(0.75 * io + 0.25, 1.0)
     return sif_in or ii, sif_out or io
 
 
@@ -128,7 +135,7 @@ class Tensoes:
             return ii, io, eixos[2]                       # no plano da curva = momento em torno da binormal
         if no in self.tes:
             te = self.tes[no]
-            ii, io = sif_te(te.tipo, self.cabecalho.get(no, t.el), te.sif_in, te.sif_out)
+            ii, io = sif_te(te.tipo, self.cabecalho.get(no, t.el), te.sif_in, te.sif_out, te.t_pad)
             return ii, io, self.plano_te.get(no)
         return 1.0, 1.0, None
 

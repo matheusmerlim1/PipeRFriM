@@ -172,3 +172,24 @@ def test_c2_de_versao_anterior_reducao_com_5_palavras():
     assert V.t_amb == pytest.approx(A.t_amb) and np.allclose(V.fat, A.fat)
     for k in range(1, 4):
         assert np.allclose(V.tabela(17, k), A.tabela(17, k)[:5])
+
+
+def test_tabelas_depois_dos_cabides_no_lugar_certo():
+    """15/dez: (1) as 11 palavras de controle dos cabides ficam no FIM das tabelas, não junto da tabela 12 — com cabide,
+    a redução (tab. 17) era lida 11 palavras adiante (1001-P: Ø2 8,2 e 25 mm); (2) a tabela 15 tem 100 palavras, não
+    104 — com ela o bloco fixo saía 4 palavras adiante: T ambiente 0 °F e fatores de unidade errados (escala toda errada)"""
+    from piperan import pcf
+    p, q = D / "pcf_caesar" / "1001-P.C2", D / "pcf_caesar" / "teste_cabide.C2"
+    if not (p.exists() and q.exists()):
+        pytest.skip("dados locais ausentes")
+    red = lambda m: sorted((e.de, round(e.od), round(e.redutor["od2"]), round(e.redutor["t2"], 1))
+                           for e in m.elementos if e.redutor)
+    a = ler_c2(p)
+    assert red(a) == [(20, 219, 273, 9.3), (160, 273, 219, 8.2), (210, 273, 219, 8.2)]
+    b, _ = pcf.converter(D / "pcf_caesar" / "1001-P-Input.pcf")
+    assert [x[1:] for x in red(a)] == [x[1:] for x in red(b)]
+    c = ler_c2(q)
+    assert abs(c.t_ambiente - 21.11) < 0.01
+    assert np.allclose(c.elementos[0].d, [1500, 0, 0]) and abs(c.elementos[0].od - 168.3) < 0.1
+    assert [(e.de, e.para, round(e.redutor["od2"], 1), round(e.redutor["t2"], 1)) for e in c.elementos if e.redutor] \
+        == [(100, 110, 273.1, 15.1)]
