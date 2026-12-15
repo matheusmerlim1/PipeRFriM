@@ -209,7 +209,7 @@ class Vista3D(QWidget):
         """raio externo do tubo em cada nó (o maior dos elementos que chegam nele)"""
         r = {}
         for e in self.mod.elementos:
-            for n in (e.de, e.para):
+            for n in (e.de, e.para, *(x for x, _ in (e.curva.nos if e.curva is not None else []))):
                 r[n] = max(r.get(n, 0.0), e.od / 2)
         return r
 

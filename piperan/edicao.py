@@ -58,7 +58,8 @@ def _sub(mod, i, j):
 
 
 def girar(mod: Modelo, i: int, j: int, eixo: str, graus: float):
-    """gira os deltas (e o eixo das restrições direcionais) dos elementos i..j em torno de X, Y ou Z"""
+    """gira os deltas dos elementos i..j em torno de X, Y ou Z. Só a geometria: restrições X/Y/Z (e cossenos
+    informados), forças e cargas uniformes continuam nos eixos globais; GUI/LIM acompanham (direção vem do tubo)"""
     a = np.radians(graus)
     c, s = np.cos(a), np.sin(a)
     R = {"X": [[1, 0, 0], [0, c, -s], [0, s, c]], "Y": [[c, 0, s], [0, 1, 0], [-s, 0, c]],

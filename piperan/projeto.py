@@ -28,6 +28,11 @@ INCREMENTO = 10
 
 
 # ---------------------------------------------------------------------------------------------- arquivo
+def _nos_usados(mod):
+    from .edicao import nos_usados
+    return nos_usados(mod)
+
+
 def _limpo(x):
     if isinstance(x, np.ndarray):
         return [float(v) for v in x]
@@ -119,7 +124,7 @@ def continuar(mod: Modelo, i: int | None = None) -> int:
         return 0
     i = len(mod.elementos) - 1 if i is None else i
     a = mod.elementos[i]
-    usados = {n for e in mod.elementos for n in (e.de, e.para)}
+    usados = _nos_usados(mod)
     passo = getattr(mod, "incremento", INCREMENTO) or INCREMENTO
     para = a.para + passo
     while para in usados:
@@ -140,7 +145,7 @@ def excluir(mod: Modelo, i: int):
     if seg is not None and seg.de == e.para and not any(e.para in (x.de, x.para) for x in mod.elementos
                                                         if x is not seg):
         seg.de = e.de                  # religa o seguinte no nó de início (senão o nó DE e a restrição nele sumiam)
-    nos = {n for x in mod.elementos for n in (x.de, x.para)}
+    nos = _nos_usados(mod)                          # nós de curva contam (suporte no meio da curva fica)
     mod.restricoes = [r for r in mod.restricoes if r.no in nos]
     mod.forcas = {n: v for n, v in mod.forcas.items() if n in nos}
     mod.intersecoes = [t for t in mod.intersecoes if t.no in nos]
@@ -227,7 +232,7 @@ def preparar(mod: Modelo) -> list:
                     erros.append(f"guia no nó {r.no}: tubo vertical — use X e Z")
                     continue
                 r.cos = tuple(float(x) for x in h / np.linalg.norm(h))
-    nos = {n for e in mod.elementos for n in (e.de, e.para)}
+    nos = _nos_usados(mod)                          # suporte em nó de curva (18, 19…) existe
     for r in mod.restricoes:
         if r.no not in nos:
             erros.append(f"restrição {r.tipo} no nó {r.no}: nó não existe")
@@ -237,7 +242,7 @@ def preparar(mod: Modelo) -> list:
             erros.append(f"restrição {r.tipo} no nó {r.no}: deslocamento imposto só por grau de liberdade (X, Y, Z, RX, RY, RZ)")
     try:
         pos = mod.nos()
-        faltam = nos - set(pos)
+        faltam = {n for e in mod.elementos for n in (e.de, e.para)} - set(pos)   # vértices (nó de curva sai da malha)
         if faltam:
             erros.append(f"nós sem ligação com o resto do modelo: {sorted(faltam)[:10]}")
     except Exception as ex:  # noqa: BLE001
@@ -264,7 +269,7 @@ def dividir(mod: Modelo, i: int) -> int:
     a = mod.elementos[i]
     if a.curva is not None or a.rigido is not None or a.redutor or a.junta:
         raise ValueError("curva, rígido, redutor e junta não se dividem — divida o tubo reto vizinho")
-    usados = {n for e in mod.elementos for n in (e.de, e.para)}
+    usados = _nos_usados(mod)                      # inclui os nós internos das curvas
     no = (a.de + a.para) // 2
     if no in usados or no <= 0:
         no = max(usados) + 1

@@ -223,6 +223,8 @@ class Entrada(NavegacaoMixin, QWidget):
         nos = {e.para}
         if not any(x.para == e.de for x in self.mod.elementos[:self.i]):
             nos.add(e.de)                                     # nó inicial de um trecho: as restrições dele ficam aqui
+        if e.curva is not None:                               # nós da curva (meio, início do arco): como o CAESAR,
+            nos |= {n for n, _ in e.curva.nos}                # o suporte neles aparece no elemento da curva
         return nos
 
     def _restricoes(self):
