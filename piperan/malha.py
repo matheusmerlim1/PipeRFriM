@@ -93,10 +93,16 @@ def montar(mod: Modelo) -> Malha:
         if j is None:
             m.avisos.append(f"curva {e.de}-{e.para} sem elemento seguinte: tratada como reta")
             continue
+        if np.linalg.norm(els[j].d) < 1e-9 or np.linalg.norm(e.d) < 1e-9:   # sem direção: o arco sairia NaN
+            m.avisos.append(f"curva {e.de}-{e.para}: elemento sem comprimento ao lado — tratada como reta")
+            continue
         u_in, u_out = _unit(e.d), _unit(els[j].d)
         th = float(np.arccos(np.clip(u_in @ u_out, -1, 1)))
         if th < 1e-6:
             m.avisos.append(f"curva {e.de}-{e.para} com ângulo zero: tratada como reta")
+            continue
+        if th > np.pi - 1e-6:                       # volta sobre si mesmo: plano do arco indefinido
+            m.avisos.append(f"curva {e.de}-{e.para} de 180°: tratada como reta (divida em duas curvas)")
             continue
         R = e.curva.raio
         T = R * np.tan(th / 2)

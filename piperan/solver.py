@@ -44,6 +44,7 @@ class Mola:
     folga: float = 0.0
     mu: float = 0.0
     ref: object = None       # Restricao de origem
+    no2: int = 0             # CNODE: a mola liga no ↔ no2 (trabalha com o deslocamento relativo); 0 = presa ao chão
     alvo: float = 0.0        # deslocamento imposto no caso (Dn), ao longo de d
     pre: float = 0.0         # mola: pré-carga do caso (H), força no tubo ao longo de d
     # estado
@@ -76,21 +77,24 @@ def _molas(mod: Modelo) -> list:
     out = []
     for r in mod.restricoes:
         if r.tipo == "MOLA":                               # suporte de mola: rigidez k vertical (0 = carga constante)
-            out.append(Mola(r.no, np.array([0.0, 1.0, 0.0]), False, float(r.rigidez or 0.0), ref=r))
+            out.append(Mola(r.no, np.array([0.0, 1.0, 0.0]), False, float(r.rigidez or 0.0), ref=r, no2=r.cnode))
             continue
         rigida = not r.rigidez or r.rigidez >= 0.999 * K_RIGIDO       # leitores dão None ou o valor padrão do CAESAR
         k = K_RIGIDO if rigida else r.rigidez
         k_rot = K_RIGIDO_ROT if rigida else r.rigidez
         cos = np.array(r.cos, float)
         if r.tipo == "ANC":
+            if r.desloc and any(r.desloc):                  # a mesma lista iria para os 6 graus (1 mm vira 1 rad)
+                raise ValueError(f"ANC no nó {r.no} com deslocamento imposto: informe por grau de liberdade "
+                                 "(X, Y, Z, RX, RY, RZ)")
             for q in range(6):
                 d = np.zeros(3); d[q % 3] = 1.0
-                out.append(Mola(r.no, d, q >= 3, k_rot if q >= 3 else k, ref=r))
+                out.append(Mola(r.no, d, q >= 3, k_rot if q >= 3 else k, ref=r, no2=r.cnode))
             continue
         if r.tipo in ("GUI", "LIM"):                      # guia (⟂ ao tubo, horizontal) / batente axial: direção
             if np.linalg.norm(cos) < 1e-9:              # calculada do eixo do tubo (projeto.preparar)
                 raise ValueError(f"restrição {r.tipo} no nó {r.no}: direção não calculada")
-            out.append(Mola(r.no, cos / np.linalg.norm(cos), False, k, 0, r.folga, r.atrito, ref=r))
+            out.append(Mola(r.no, cos / np.linalg.norm(cos), False, k, 0, r.folga, r.atrito, ref=r, no2=r.cnode))
             continue
         tipo = r.tipo
         sentido = 0
@@ -107,7 +111,8 @@ def _molas(mod: Modelo) -> list:
                 d, sentido = -d, 1
         elif sentido < 0:
             d, sentido = -d, 1
-        out.append(Mola(r.no, d, rot, k_rot if rot else k, sentido, r.folga, r.atrito if not rot else 0.0, ref=r))
+        out.append(Mola(r.no, d, rot, k_rot if rot else k, sentido, r.folga, r.atrito if not rot else 0.0, ref=r,
+                        no2=r.cnode))
     return out
 
 
@@ -126,6 +131,9 @@ class Analise:
         self.nos = sorted(self.malha.pos)
         self.idx = {n: i for i, n in enumerate(self.nos)}
         self.n = 6 * len(self.nos)
+        for r in mod.restricoes:
+            if r.cnode and (r.cnode not in self.idx or r.cnode == r.no):
+                raise ValueError(f"restrição {r.tipo} no nó {r.no}: CNODE {r.cnode} inválido (nó inexistente ou o próprio nó)")
         self.el = []
         K = np.zeros((self.n, self.n))
         for t in self.malha.trechos:
@@ -214,7 +222,8 @@ class Analise:
         F = np.zeros(self.n)
         for (_, _, _, g), r in zip(self.el, R):
             F[g] -= r
-        molas = [Mola(**{k: getattr(m, k) for k in ("no", "d", "rot", "k", "sentido", "folga", "mu", "ref")})
+        molas = [Mola(**{k: getattr(m, k) for k in ("no", "d", "rot", "k", "sentido", "folga", "mu", "ref",
+                                                          "no2")})
                  for m in self.molas_base]
         for m in molas:
             m.mu *= atrito
@@ -224,6 +233,8 @@ class Analise:
                     if m.ref.tipo == "MOLA" and m.ref.carga_fria:
                         m.pre += c * m.ref.carga_fria
                         F[6 * self.idx[m.no] + 1] += c * m.ref.carga_fria
+                        if m.no2:
+                            F[6 * self.idx[m.no2] + 1] -= c * m.ref.carga_fria
                 continue
             if p[0] not in "FD" or not p[1:].isdigit():
                 continue
@@ -253,15 +264,10 @@ class Analise:
             K = self.K.copy()
             Ft = F.copy()
             for m in molas:
-                i0 = 6 * self.idx[m.no] + (3 if m.rot else 0)
-                g = slice(i0, i0 + 3)
                 if m.ativa:
-                    K[g, g] += m.k * np.outer(m.d, m.d)
-                    Ft[i0:i0 + 3] += m.k * m.deslocar() * m.d
+                    self._somar(K, Ft, m, m.k * np.outer(m.d, m.d), m.k * m.deslocar() * m.d)
                     if m.mu > 0:
-                        Kf, ff = self._atrito_linear(m, None if u is None else u[i0:i0 + 3])
-                        K[g, g] += Kf
-                        Ft[i0:i0 + 3] += ff
+                        self._somar(K, Ft, m, *self._atrito_linear(m, None if u is None else self._rel(m, u)))
             u_ant, u = u, np.linalg.solve(K, Ft)
             mudou = self._atualizar(molas, u, it, so_atrito=fixo)
             for m in molas:                              # N da solução nova (atrito: N defasado uma iteração)
@@ -276,6 +282,27 @@ class Analise:
             m.ft_sol = self._forca_atrito(m, u)
         self._resultado(res, u, R, molas)
         return res
+
+    def _blocos(self, m):
+        a = 6 * self.idx[m.no] + (3 if m.rot else 0)
+        b = 6 * self.idx[m.no2] + (3 if m.rot else 0) if m.no2 else None
+        return a, b
+
+    def _rel(self, m, u):
+        """deslocamento (3) do nó da mola relativo ao CNODE (ou ao chão)"""
+        a, b = self._blocos(m)
+        return u[a:a + 3] - u[b:b + 3] if b is not None else u[a:a + 3]
+
+    def _somar(self, K, Ft, m, Kb, fb):
+        """mola entre no e no2 (ou o chão): rigidez Kb (3×3) no relativo, força fb no nó (−fb no CNODE)"""
+        a, b = self._blocos(m)
+        K[a:a + 3, a:a + 3] += Kb
+        Ft[a:a + 3] += fb
+        if b is not None:
+            K[b:b + 3, b:b + 3] += Kb
+            K[a:a + 3, b:b + 3] -= Kb
+            K[b:b + 3, a:a + 3] -= Kb
+            Ft[b:b + 3] -= fb
 
     # ------------------------------------------------------------------ atrito (Coulomb, como o CAESAR)
     # Aderido: mola tangencial K_ATRITO ancorada em s (onde o contato começou). Escorregando (K_A·|r| > μN, r = u_t − s):
@@ -302,8 +329,7 @@ class Analise:
         return Kt, -lim * rh + Kt @ u3
 
     def _normal(self, m, u):
-        i0 = 6 * self.idx[m.no]
-        x = float(m.d @ u[i0:i0 + 3])
+        x = float(m.d @ self._rel(m, u))
         return abs(m.k * (x - m.deslocar() + m.alvo))
 
     def _parado(self, molas, u, u_ant) -> bool:
@@ -315,8 +341,8 @@ class Analise:
         """so_atrito: estados de contato fixos (Alt-SUS) — só o atrito (adere/escorrega) é atualizado"""
         mudou = False
         for m in molas:
-            i0 = 6 * self.idx[m.no] + (3 if m.rot else 0)
-            x = float(m.d @ u[i0:i0 + 3])
+            v = self._rel(m, u)
+            x = float(m.d @ v)
             if so_atrito:
                 pass
             elif m.sentido:                                    # unidirecional: contato quando x ≤ −folga
@@ -325,7 +351,7 @@ class Analise:
                     m.ativa = False; mudou = True
                 elif not m.ativa and x < -m.folga - TOL_X:
                     m.ativa = True; mudou = True
-                    m.s = u[i0:i0 + 3] - x * m.d          # atrito começa na posição do contato
+                    m.s = v - x * m.d                      # atrito começa na posição do contato
             elif m.folga > 0:
                 lado = 1 if x > m.folga + TOL_X else (-1 if x < -m.folga - TOL_X else 0)
                 if m.ativa:
@@ -334,7 +360,7 @@ class Analise:
                         m.ativa, m.lado = False, 0; mudou = True
                 elif lado:
                     m.ativa, m.lado = True, lado; mudou = True
-                    m.s = u[i0:i0 + 3] - x * m.d
+                    m.s = v - x * m.d
             if not m.ativa:
                 m.s = np.zeros(3)
         return mudou
@@ -343,8 +369,7 @@ class Analise:
         """força de atrito no tubo na solução u: aderido −K_A·r, escorregando −μN·r̂ (nunca passa de μN)"""
         if not (m.ativa and m.mu > 0):
             return np.zeros(3)
-        i0 = 6 * self.idx[m.no]
-        r = (np.eye(3) - np.outer(m.d, m.d)) @ (u[i0:i0 + 3] - m.s)
+        r = (np.eye(3) - np.outer(m.d, m.d)) @ (self._rel(m, u) - m.s)
         f = -K_ATRITO * r
         lim = m.mu * self._normal(m, u)
         n = float(np.linalg.norm(f))
@@ -362,8 +387,7 @@ class Analise:
             reac = res.reacoes.setdefault(k, np.zeros(6))
             if not m.ativa:
                 continue
-            i0 = 6 * self.idx[m.no] + (3 if m.rot else 0)
-            x = float(m.d @ u[i0:i0 + 3])
+            x = float(m.d @ self._rel(m, u))
             deslocar = m.deslocar()
             f = -m.k * (x - deslocar) * m.d + (m.ft_sol if m.mu > 0 else 0.0) + m.pre * m.d
             reac[3 if m.rot else 0:6 if m.rot else 3] += f

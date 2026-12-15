@@ -50,7 +50,9 @@ def projetar(mod) -> list:
             r.rigidez, r.carga_fria = 0.0, quente[k]
         dfn = ope.definicao if any(p == "H" for _, p in parcelas(ope.definicao)) else ope.definicao + "+H"
         res_o = Analise(m2).rodar(dfn, atrito=getattr(ope, "atrito", 1.0))
-        desl = {k: float(res_o.u[mod.restricoes[k].no][1]) for k in alvo}
+        def dy(r):                                    # curso: relativo ao CNODE (mola pendurada em outro tubo)
+            return float(res_o.u[r.no][1] - (res_o.u[r.cnode][1] if r.cnode else 0.0))
+        desl = {k: dy(mod.restricoes[k]) for k in alvo}
     # 3. mola
     out = []
     for k in alvo:

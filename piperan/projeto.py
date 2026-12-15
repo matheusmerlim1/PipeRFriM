@@ -20,6 +20,8 @@ import numpy as np
 
 from .modelo import Admissivel, Caso, Curva, Elemento, Intersecao, Modelo, Restricao
 
+MULTI_GL = ("ANC",)                 # restrições de vários graus de liberdade: deslocamento imposto não tem sentido único
+
 EXTENSAO = ".pfm"
 VERSAO = 1
 INCREMENTO = 10
@@ -229,6 +231,10 @@ def preparar(mod: Modelo) -> list:
     for r in mod.restricoes:
         if r.no not in nos:
             erros.append(f"restrição {r.tipo} no nó {r.no}: nó não existe")
+        if r.cnode and (r.cnode not in nos or r.cnode == r.no):
+            erros.append(f"restrição {r.tipo} no nó {r.no}: CNODE {r.cnode} não existe (ou é o próprio nó)")
+        if r.desloc and any(r.desloc) and r.tipo in MULTI_GL:
+            erros.append(f"restrição {r.tipo} no nó {r.no}: deslocamento imposto só por grau de liberdade (X, Y, Z, RX, RY, RZ)")
     try:
         pos = mod.nos()
         faltam = nos - set(pos)
@@ -241,8 +247,10 @@ def preparar(mod: Modelo) -> list:
     else:
         try:
             from .malha import montar, pedacos_soltos
-            for g in pedacos_soltos(montar(mod), mod.restricoes):
+            ml = montar(mod)
+            for g in pedacos_soltos(ml, mod.restricoes):
                 erros.append(f"trecho sem nenhuma restrição (fica solto no espaço): nós {g[:8]}{'…' if len(g) > 8 else ''}")
+            erros += [a for a in ml.avisos if "180°" in a]
         except Exception:  # noqa: BLE001  (geometria com erro: já listado acima)
             pass
     for r in mod.restricoes:
