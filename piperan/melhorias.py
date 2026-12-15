@@ -63,6 +63,19 @@ def piores(res) -> dict:
     return out
 
 
+def _vertice(mod, no, trecho):
+    """nó do MODELO (DE/PARA de um elemento) para o ponto de tensão: o pior ponto pode estar num nó interno de curva
+    (18, 19) ou num nó auxiliar da malha (negativo: início do arco, degrau do redutor) — aí vale a ponta do elemento
+    daquele trecho mais perto do ponto (na curva, o nó do canto)"""
+    if any(no in (e.de, e.para) for e in mod.elementos):
+        return no
+    from .malha import montar
+    ml = montar(mod)
+    e = mod.elementos[ml.trechos[trecho].indice]
+    p = np.asarray(ml.pos[no], float)
+    return min((e.de, e.para), key=lambda n: float(np.linalg.norm(np.asarray(ml.pos[n], float) - p)))
+
+
 def _pior_por_tipo(res) -> dict:
     return {t: v[0] for t, v in piores(res).items()}
 
@@ -215,7 +228,8 @@ def regras_peso(mod, res, limite) -> list:
         p = piores(res).get(tipo)
         if not p or p[0] < limite:
             continue
-        pct, no, _ = p
+        pct, no, trecho = p
+        no = _vertice(mod, no, trecho)
         e = next(x for x in mod.elementos if no in (x.de, x.para))
         dist = distancias(mod, no)
         perto = min((dist[n] for n in verticais if n in dist), default=math.inf)
@@ -268,7 +282,11 @@ def _soltar(no, tipo):
     def f(m):
         m.restricoes = [x for x in m.restricoes if not (x.no == no and x.tipo == tipo)]
         if tipo == "ANC":
-            m.restricoes += [Restricao(no=no, tipo="+Y"), Restricao(no=no, tipo="GUI")]
+            from .projeto import _eixo_no
+            ax = _eixo_no(m, no)
+            vertical = ax is not None and abs(float(np.asarray(ax, float)[1])) > 0.99
+            guia = [Restricao(no=no, tipo="X"), Restricao(no=no, tipo="Z")] if vertical else [Restricao(no=no, tipo="GUI")]
+            m.restricoes += [Restricao(no=no, tipo="+Y")] + guia      # tubo vertical: guia lateral = X + Z
     return f
 
 
@@ -276,7 +294,8 @@ def regras_dilatacao(mod, res, limite) -> list:
     p = piores(res).get("EXP")
     if not p or p[0] < limite:
         return []
-    pct, no, trecho = p
+    pct, ponto, trecho = p
+    no = _vertice(mod, ponto, trecho)
     out = []
     base = f"EXP {pct:.0f} % do admissível no nó {no}"
     dist = distancias(mod, no)
@@ -324,7 +343,7 @@ def regras_dilatacao(mod, res, limite) -> list:
                                 f"{base}; a tensão térmica cresce com o diâmetro (σ ∝ E·D·Δ/L²) — confira a vazão "
                                 "e a perda de carga antes", ("EXP", "SUS"), f))
     Sa = next((t.admissivel for rc in res.values() if rc.caso.tipo == "EXP" for t in rc.tensoes
-               if t.no == no and t.admissivel), None)
+               if t.no == ponto and t.admissivel), None)
     Delta = _dilatacao_do_trecho(mod, e)
     if Sa and Delta > 0:
         L = math.sqrt(3 * e.E * e.od * Delta / Sa)

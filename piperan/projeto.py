@@ -143,8 +143,10 @@ def excluir(mod: Modelo, i: int):
     e = mod.elementos.pop(i)
     seg = mod.elementos[i] if i < len(mod.elementos) else None
     if seg is not None and seg.de == e.para and not any(e.para in (x.de, x.para) for x in mod.elementos
-                                                        if x is not seg):
-        seg.de = e.de                  # religa o seguinte no nó de início (senão o nó DE e a restrição nele sumiam)
+                                                        if x is not seg) \
+            and e.de != seg.para and not any({x.de, x.para} == {e.de, seg.para} for x in mod.elementos):
+        seg.de = e.de                  # religa o seguinte no nó de início (senão o nó DE e a restrição nele sumiam),
+                                       # menos quando isso repetiria uma ligação que já existe (laço fechado)
     nos = _nos_usados(mod)                          # nós de curva contam (suporte no meio da curva fica)
     mod.restricoes = [r for r in mod.restricoes if r.no in nos]
     mod.forcas = {n: v for n, v in mod.forcas.items() if n in nos}

@@ -159,6 +159,8 @@ def distancia(mod: Modelo, a: int, b: int) -> tuple[float, np.ndarray]:
 
 def fechar_laco(mod: Modelo, a: int, b: int) -> int:
     """elemento novo de a até b (dois nós já existentes), com as propriedades do elemento que chega em a"""
+    if any({e.de, e.para} == {a, b} for e in mod.elementos):   # 2º elemento em paralelo dobraria a rigidez
+        raise ValueError(f"os nós {a} e {b} já estão ligados por um elemento")
     L, d = distancia(mod, a, b)
     if L <= 0:
         raise ValueError("os dois nós estão no mesmo lugar")
