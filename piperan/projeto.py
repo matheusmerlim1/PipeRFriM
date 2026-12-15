@@ -124,7 +124,7 @@ def continuar(mod: Modelo, i: int | None = None) -> int:
         para += passo
     e = copy.deepcopy(a)
     e.de, e.para, e.d = a.para, para, np.zeros(3)
-    e.curva, e.rigido, e.nome, e.sif_ptr = None, None, "", 0
+    e.curva, e.rigido, e.nome = None, None, ""
     if a.redutor:
         e.od, e.t = a.redutor["od2"], a.redutor["t2"]
     e.redutor = e.junta = None
@@ -238,6 +238,13 @@ def preparar(mod: Modelo) -> list:
         erros.append(f"geometria: {ex}")
     if not mod.restricoes:
         erros.append("o modelo não tem nenhuma restrição (fica solto no espaço)")
+    else:
+        try:
+            from .malha import montar, pedacos_soltos
+            for g in pedacos_soltos(montar(mod), mod.restricoes):
+                erros.append(f"trecho sem nenhuma restrição (fica solto no espaço): nós {g[:8]}{'…' if len(g) > 8 else ''}")
+        except Exception:  # noqa: BLE001  (geometria com erro: já listado acima)
+            pass
     for r in mod.restricoes:
         if r.tipo == "MOLA" and r.mola == "variavel" and not (r.rigidez and r.carga_fria):
             erros.append(f"mola no nó {r.no}: informe k e a carga a frio (ou escolha projetar)")
@@ -257,6 +264,6 @@ def dividir(mod: Modelo, i: int) -> int:
     a.d = a.d / 2.0
     b.d = b.d - a.d
     a.para, b.de = no, no
-    b.nome, a.sif_ptr = "", 0                     # SIF/tê do nó PARA fica com o 2º pedaço
+    b.nome = ""
     mod.elementos.insert(i + 1, b)
     return i + 1

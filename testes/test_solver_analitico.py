@@ -77,8 +77,7 @@ def test_atrito_nao_passa_de_mu_N():
     r = res.reacoes[2]
     N = r[1]
     assert N > 0
-    from piperan.solver import K_ATRITO, TOL_S
-    assert np.hypot(r[0], r[2]) <= 0.3 * N + K_ATRITO * TOL_S + 1e-3     # tolerância da convergência do atrito
+    assert np.hypot(r[0], r[2]) <= 0.3 * N * (1 + 1e-9) + 1e-6          # Newton: escorregando = exatamente μN
     assert not res.avisos
 
 

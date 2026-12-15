@@ -21,7 +21,7 @@ import numpy as np
 
 from . import materiais
 from .elementos import Secao, engaste_distribuida, engaste_termico, rigidez, rigidez_junta
-from .malha import Malha, montar, peso_linear
+from .malha import Malha, montar, pedacos_soltos, peso_linear
 from .modelo import Modelo, parcelas
 
 K_RIGIDO = 1.751268e12 * 0.1     # N/mm (CAESAR: 1,0E12 lb/in)
@@ -29,7 +29,6 @@ K_RIGIDO_ROT = 1.0e12 * 4.4482216152605 * 25.4 * 180 / 3.141592653589793   # N·
 K_ATRITO = 1.751268e5            # N/mm: rigidez de aderência (atrito) — ordem de grandeza do padrão do CAESAR
 TOL_F = 0.01                     # N: força mínima para soltar um apoio ativo (evita alternar com carga ~0)
 TOL_X = 1e-5                     # mm: penetração mínima para ativar um apoio solto
-TOL_S = 1e-4                     # mm: passo da âncora de atrito considerado convergido (× K_ATRITO ≈ 17 N)
 MAX_ITER = 1000
 
 EIXOS = {"X": 0, "Y": 1, "Z": 2}
@@ -52,6 +51,8 @@ class Mola:
     lado: int = 0            # bidirecional com folga: +1/−1 lado em contato
     s: np.ndarray = field(default_factory=lambda: np.zeros(3))   # aderido: posição tangencial de ancoragem do atrito
     ft_sol: np.ndarray = field(default_factory=lambda: np.zeros(3))   # força de atrito no tubo na última solução
+    rh: object = None        # sentido do escorregamento na iteração anterior (None = aderido)
+    N: float = 0.0           # força normal da última solução (o atrito usa a da iteração anterior)
     congelada: bool = False  # Alt-SUS: estado do OPE, apoiada onde está (a folga fechada é efeito térmico, não entra)
 
     def deslocar(self) -> float:
@@ -110,18 +111,18 @@ def _molas(mod: Modelo) -> list:
     return out
 
 
-def _tangentes(d):
-    a = np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
-    t1 = np.cross(d, a); t1 /= np.linalg.norm(t1)
-    return t1, np.cross(d, t1)
-
-
 class Analise:
     """monta uma vez a rigidez dos trechos; roda quantos casos básicos quiser"""
 
     def __init__(self, mod: Modelo):
         self.mod = mod
         self.malha: Malha = montar(mod)
+        for e in mod.elementos:                         # o motor recusa sozinho (não só o Verificar da tela); o reto
+            if np.linalg.norm(e.d) < 1e-6 and not e.junta:   # que sobra após a curva pode ser zero (como o CAESAR)
+                raise ValueError(f"elemento {e.de}→{e.para}: comprimento zero (informe ΔX, ΔY ou ΔZ)")
+        for g in pedacos_soltos(self.malha, mod.restricoes):
+            raise ValueError(f"trecho sem nenhuma restrição (fica solto no espaço): nós {g[:8]}"
+                             f"{'…' if len(g) > 8 else ''}")
         self.nos = sorted(self.malha.pos)
         self.idx = {n: i for i, n in enumerate(self.nos)}
         self.n = 6 * len(self.nos)
@@ -247,6 +248,7 @@ class Analise:
             for m in molas:
                 m.ativa, m.congelada = m.folga == 0.0, False
         res = Resultado(definicao)
+        u = None
         for it in range(1, max_iter + 1):
             K = self.K.copy()
             Ft = F.copy()
@@ -255,23 +257,59 @@ class Analise:
                 g = slice(i0, i0 + 3)
                 if m.ativa:
                     K[g, g] += m.k * np.outer(m.d, m.d)
-                    deslocar = m.deslocar()
-                    Ft[i0:i0 + 3] += m.k * deslocar * m.d
-                    if m.mu > 0:                             # atrito: mola tangencial ancorada em s
-                        for tv in _tangentes(m.d):
-                            K[g, g] += K_ATRITO * np.outer(tv, tv)
-                        Ft[i0:i0 + 3] += K_ATRITO * m.s
-            u = np.linalg.solve(K, Ft)
-            for m in molas:                     # força de atrito usada NESTA solução (é ela que vai na reação)
-                m.ft_sol = self._forca_atrito(m, u)
+                    Ft[i0:i0 + 3] += m.k * m.deslocar() * m.d
+                    if m.mu > 0:
+                        Kf, ff = self._atrito_linear(m, None if u is None else u[i0:i0 + 3])
+                        K[g, g] += Kf
+                        Ft[i0:i0 + 3] += ff
+            u_ant, u = u, np.linalg.solve(K, Ft)
             mudou = self._atualizar(molas, u, it, so_atrito=fixo)
+            for m in molas:                              # N da solução nova (atrito: N defasado uma iteração)
+                if m.ativa and m.mu > 0:
+                    m.N = self._normal(m, u)
             res.iteracoes = it
-            if not mudou:
+            if not mudou and u_ant is not None and self._parado(molas, u, u_ant):
                 break
         else:
             res.avisos.append(f"não convergiu em {max_iter} iterações")
+        for m in molas:                                  # força de atrito da solução final (≤ μN exatamente)
+            m.ft_sol = self._forca_atrito(m, u)
         self._resultado(res, u, R, molas)
         return res
+
+    # ------------------------------------------------------------------ atrito (Coulomb, como o CAESAR)
+    # Aderido: mola tangencial K_ATRITO ancorada em s (onde o contato começou). Escorregando (K_A·|r| > μN, r = u_t − s):
+    # força −μN·r̂ e a tangente consistente (μN/|r|)(P_t − r̂r̂ᵀ) na rigidez → Newton, poucas iterações. Antes (até
+    # 15/dez) a âncora s andava um pouco por iteração (ponto fixo com a rigidez de aderência): ~K_tubo/K_A por passo,
+    # milhares de iterações e modelos que não convergiam (testes/test_verificacao_geral.py).
+    def _atrito_linear(self, m, u3):
+        """(K 3×3, F 3) do atrito no nó, linearizado em u3 (None = 1ª iteração: aderido)"""
+        P = np.eye(3) - np.outer(m.d, m.d)
+        if u3 is None:
+            return K_ATRITO * P, K_ATRITO * (P @ m.s)
+        r = P @ (u3 - m.s)
+        lim = m.mu * m.N
+        nr = float(np.linalg.norm(r))
+        if K_ATRITO * nr <= lim or nr < 1e-12:
+            m.rh = None
+            return K_ATRITO * P, K_ATRITO * (P @ m.s)
+        rh = r / nr
+        if m.rh is not None and float(rh @ m.rh) < 0:   # escorregamento inverteu de sentido: a solução está
+            m.rh = None                                  # entre os dois → passo com aderência (preditor elástico)
+            return K_ATRITO * P, K_ATRITO * (P @ m.s)
+        m.rh = rh
+        Kt = (lim / nr) * (P - np.outer(rh, rh))
+        return Kt, -lim * rh + Kt @ u3
+
+    def _normal(self, m, u):
+        i0 = 6 * self.idx[m.no]
+        x = float(m.d @ u[i0:i0 + 3])
+        return abs(m.k * (x - m.deslocar() + m.alvo))
+
+    def _parado(self, molas, u, u_ant) -> bool:
+        """convergiu: os deslocamentos não mudam mais (1e-9 do maior)"""
+        du = float(np.abs(u - u_ant).max())
+        return du <= 1e-9 * max(float(np.abs(u).max()), 1.0) + 1e-9
 
     def _atualizar(self, molas, u, it=0, so_atrito=False) -> bool:
         """so_atrito: estados de contato fixos (Alt-SUS) — só o atrito (adere/escorrega) é atualizado"""
@@ -297,31 +335,20 @@ class Analise:
                 elif lado:
                     m.ativa, m.lado = True, lado; mudou = True
                     m.s = u[i0:i0 + 3] - x * m.d
-            if m.ativa and m.mu > 0:
-                # atrito de Coulomb elastoplástico (como o CAESAR): f_t = −K_A (u_t − s); se |f_t| > μN, a âncora s
-                # anda até o limite. Num trecho flexível converge devagar (L sintético: ~400 iterações) — daí
-                # MAX_ITER = 1000. Testados e DESCARTADOS em 14/dez (não convergem ou mudam o equilíbrio no caso_a/
-                # caso_b): μN constante ao escorregar (com e sem mola ⟂ = tangente consistente), modo híbrido e
-                # aceleração de Aitken. Não trocar sem rodar test_contra_caesar e test_leitor_c2.
-                N = abs(m.k * (x - m.deslocar() + m.alvo))
-                ut = u[i0:i0 + 3] - x * m.d
-                tr = ut - m.s
-                lim = m.mu * N / K_ATRITO
-                nova = ut - lim * tr / np.linalg.norm(tr) if np.linalg.norm(tr) > lim else m.s
-                if np.linalg.norm(nova - m.s) > TOL_S:
-                    mudou = True
-                m.s = nova
-            elif not m.ativa:
+            if not m.ativa:
                 m.s = np.zeros(3)
         return mudou
 
     def _forca_atrito(self, m, u):
-        """força de atrito no tubo na solução u (com a âncora s usada nela)"""
+        """força de atrito no tubo na solução u: aderido −K_A·r, escorregando −μN·r̂ (nunca passa de μN)"""
         if not (m.ativa and m.mu > 0):
             return np.zeros(3)
         i0 = 6 * self.idx[m.no]
-        ut = u[i0:i0 + 3] - float(m.d @ u[i0:i0 + 3]) * m.d
-        return -K_ATRITO * (ut - m.s)
+        r = (np.eye(3) - np.outer(m.d, m.d)) @ (u[i0:i0 + 3] - m.s)
+        f = -K_ATRITO * r
+        lim = m.mu * self._normal(m, u)
+        n = float(np.linalg.norm(f))
+        return f * (lim / n) if n > lim else f
 
     def _resultado(self, res, u, R, molas):
         for n in self.nos:

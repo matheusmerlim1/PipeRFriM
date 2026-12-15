@@ -1,6 +1,7 @@
 """Abrir qualquer entrada aceita → Modelo pronto para analisar (com casos de carga).
 
-.pfm (projeto do PipeRFriM), .C2 (CAESAR II), .CII (neutro), _INPUT.TXT (relatório de entrada; casos do _OUTPUT.TXT ao lado, se houver), .pcf (PCF).
+.pfm (projeto do PipeRFriM), .C2 (CAESAR II), .CII (neutro), _INPUT.TXT (relatório de entrada; casos do _OUTPUT.TXT ao lado, se houver), .pcf (PCF; com parametros.json e leitura/ ao lado, aplica T/P/parede e tipos de suporte
+como o Modelador).
 Sem casos no arquivo → casos recomendados (mesma regra do CAESAR, piperan.casos_padrao).
 """
 from __future__ import annotations
@@ -18,6 +19,25 @@ def _saida_ao_lado(p: Path):
         if q != p and q.exists():
             return q
     return None
+
+
+def _ajustar_pcf(mod, p: Path) -> list:
+    """parametros.json ao lado do .pcf (tela do Modelador: T/P/parede por linha, tipo de cada suporte) + a leitura de
+    cada isométrico em leitura/<iso>.json → aplica no modelo (ajuste.ajustar). Sem os arquivos: o PCF fica como veio."""
+    import json
+    arq = p.with_name("parametros.json")
+    if not arq.exists():
+        return []
+    try:
+        par = json.loads(arq.read_text(encoding="utf-8"))
+        for q in par:
+            rede = p.with_name("leitura") / (Path(q["arquivo"]).stem + ".json")
+            q["rede"] = json.loads(rede.read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [f"parametros.json ao lado do PCF não aplicado ({e})"]
+    from .ajuste import ajustar
+    r = ajustar(mod, par)
+    return [f"parametros.json aplicado: {r['elementos']} elementos, {r['restricoes']} suportes"] + list(r.get("avisos", []))
 
 
 def abrir(caminho) -> tuple:
@@ -38,6 +58,7 @@ def abrir(caminho) -> tuple:
     elif ext == ".pcf":
         from .pcf import converter
         mod, avisos = converter(p)
+        avisos = list(avisos) + _ajustar_pcf(mod, p)
     elif ext == ".txt":
         from .leitor_entrada import casos_da_saida, ler
         mod = ler(p)

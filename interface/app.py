@@ -65,6 +65,8 @@ class Janela(ProjetoMixin, QMainWindow):
                 self.restoreState(estado, VERSAO_LAYOUT)
         if arquivo:
             self.abrir(arquivo)
+        if not fora_da_tela and not A.desligada():
+            A.renovar_instalador()                    # depois de atualizar: o instalador novo do pacote substitui o antigo
         if not fora_da_tela and not A.desligada() and self.cfg.value("procurar_atualizacao", True, type=bool):
             QTimer.singleShot(2000, lambda: self.procurar_atualizacao(manual=False))
         from piperan import motor_opensees

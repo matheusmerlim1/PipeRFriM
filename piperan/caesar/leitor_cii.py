@@ -36,18 +36,8 @@ ROTULOS_UNIDADES = ["UNIT_SYSTEM", "NOM_DIAM_SWITCH", "LENGTH_LABEL", "FORCE_LAB
                     "COMPOUND_LABEL", "DIAMETER_LABEL", "THICKNESS_LABEL"]
 
 
-def _registros(nz, nome, n_linhas):
-    """registros de tamanho fixo (n_linhas linhas de reais) da seção"""
-    i, j = nz.secao(nome)
-    return [sum((reais(nz.L[k + q]) for q in range(n_linhas)), []) for k in range(i, j - n_linhas + 1, n_linhas)]
-
-
 def _unidades(nz):
-    i, j = nz.secao("UNITS")
-    k = i
-    while k < j and RE_REAL.match(nz.L[k]):
-        k += 1
-    rot = [l.strip() for l in nz.L[k:j]]
+    rot = nz.rotulos_unidades()
     return LE._unidades({"UNITS DATA": (ROTULOS_UNIDADES, [rot[:len(ROTULOS_UNIDADES)]])})
 
 
@@ -83,9 +73,9 @@ def ler(caminho) -> Modelo:
     nz = Neutro(caminho)
     u = _unidades(nz)
     mod = Modelo()
-    curvas = _registros(nz, "BEND", 3)
-    rigidos = _registros(nz, "RIGID", 1)
-    i_el, j_el = nz.secao("ELEMENTS")
+    curvas = nz.registros("BEND", 3)
+    rigidos = nz.registros("RIGID", 1)
+    j_el = nz.secao("ELEMENTS")[1]
     els = nz.elementos()
     mats, mod.t_ambiente = _miscel(nz, len(els))
     linha_atual = ""
@@ -114,7 +104,7 @@ def ler(caminho) -> Modelo:
         e.E_quente = [cmat.modulo(T, numero=mat_no) if r and T else e.E for T in e.T]   # T vazio: E a frio (MC_INPUT)
         e.nu = v[28] if v[28] > 0 else (rb["nu"] if rb else 0.3)
         e.rho_tubo = v[29] * u["rho_t"] if v[29] > 0 else (rb["densidade"] * 0.45359237 / 16387.064 if rb else 0.0)
-        pb, pr, pa, ps = ptr[0], ptr[1], ptr[9], ptr[10]
+        pb, pr, pa = ptr[0], ptr[1], ptr[9]
         if pb and pb <= len(curvas):
             c = curvas[pb - 1]
             nos = []
@@ -126,7 +116,7 @@ def ler(caminho) -> Modelo:
                              k_fator=c[10] if c[10] > 0 else None)
         if pr and pr <= len(rigidos):
             e.rigido = rigidos[pr - 1][0] * u["F"]
-        e.sif_ptr, e.aloc_ptr = ps, pa
+        e.aloc_ptr = pa
         mod.elementos.append(e)
         ptrs.append(ptr)
     atual = 0

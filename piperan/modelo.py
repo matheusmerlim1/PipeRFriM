@@ -50,7 +50,6 @@ class Elemento:
     junta: dict | None = None                    # junta de expansão {"ka", "kt" N/mm; "kb", "kr" N·mm/rad; "id_ef" mm}
                                                  # (None/0 = rígido nesse sentido; id_ef = empuxo de pressão)
     uniforme: list = field(default_factory=lambda: [None] * 9)   # U1..U9: (vetor (3,), em_g) — g: × peso; senão N/mm
-    sif_ptr: int = 0
     aloc_ptr: int = 0
     nome: str = ""
     linha: str = ""

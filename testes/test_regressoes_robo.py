@@ -59,6 +59,7 @@ def test_frp_dilatacao_e_bourdon():
 
 def test_aco_sem_bourdon_por_padrao():
     mod = _reto(2)
+    mod.restricoes = [Restricao(10, "ANC")]          # o motor recusa trecho solto (15/dez)
     mod.elementos[0].P[0] = 5.0
     an = Analise(mod)
     assert an._bourdon(an.malha.trechos[0], "P1") == 0.0

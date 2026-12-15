@@ -165,3 +165,22 @@ def test_iso_pcf_ajuste_analise_igual_ao_caesar():
     assert abs(res[7]["pior_nosso"] - res[7]["pior_ref"]) < 0.5
     assert res[2]["du"] < 0.1 and res[4]["du"] < 0.2                   # OPE térmico com atrito
     assert res[4]["dr"] < 0.03 * res[4]["ref_r"]
+
+
+def test_abrir_pcf_aplica_parametros_json_ao_lado(tmp_path):
+    """15/dez: ajuste.ajustar (porte do Modelador) só era usado nos testes — abrir um .pcf ignorava o parametros.json"""
+    A = D / "caso_a"
+    if not (A / "parametros.json").exists():
+        pytest.skip("dados locais ausentes")
+    from piperan.abrir import abrir
+    from piperan.caesar import cmat
+    if not cmat.disponivel():
+        pytest.skip("cmat.BIN ausente")
+    mod, avisos, _ = abrir(A / "modelo.pcf")
+    assert any(a.startswith("parametros.json aplicado") for a in avisos), avisos
+    assert len(mod.restricoes) == 27
+    so = tmp_path / "modelo.pcf"                                   # sem parametros.json: o PCF como veio
+    so.write_bytes((A / "modelo.pcf").read_bytes())
+    mod2, avisos2, _ = abrir(so)
+    assert not any("parametros.json" in a for a in avisos2)
+    assert any(e.T[1] for e in mod.elementos) and not any(e.T[1] for e in mod2.elementos)   # T2 só vem do parametros

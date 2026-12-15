@@ -84,7 +84,6 @@ def _copias(mod: Modelo, elementos, ponta: int) -> list:
         n.de, n.para = mapa[e.de], mapa[e.para]
         if n.curva is not None:
             n.curva.nos = []                         # nós intermediários da curva: recriados ao montar a malha
-        n.sif_ptr = 0
         novos.append(n)
     return novos
 
@@ -122,7 +121,7 @@ def inserir(mod: Modelo, i: int, depois: bool = True) -> int:
     b = copy.deepcopy(a)
     b.d = np.zeros(3)
     b.curva = b.rigido = b.redutor = b.junta = None
-    b.nome, b.sif_ptr = "", 0
+    b.nome = ""
     if depois:
         seg = mod.elementos[i + 1] if i + 1 < len(mod.elementos) else None
         if seg is not None and seg.de == a.para:
@@ -165,7 +164,7 @@ def fechar_laco(mod: Modelo, a: int, b: int) -> int:
     base = next((e for e in mod.elementos if e.para == a), None) or next(e for e in mod.elementos if e.de == a)
     n = copy.deepcopy(base)
     n.de, n.para, n.d = a, b, d
-    n.curva, n.rigido, n.redutor, n.junta, n.nome, n.sif_ptr = None, None, None, None, "", 0
+    n.curva, n.rigido, n.redutor, n.junta, n.nome = None, None, None, None, ""
     mod.elementos.append(n)
     return len(mod.elementos) - 1
 

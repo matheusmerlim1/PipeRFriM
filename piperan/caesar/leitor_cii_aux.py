@@ -8,25 +8,14 @@ import numpy as np
 
 from ..modelo import Admissivel, Restricao
 from . import cii_layout as L
-from .neutro import RE_REAL, reais
 
 EIXOS6 = ("X", "Y", "Z", "RX", "RY", "RZ")
 
 
-def registros(nz, nome, tamanhos):
-    """registros de tamanho fixo (len(tamanhos) linhas de reais) da seção"""
-    i, j = nz.secao(nome)
-    n = len(tamanhos)
-    return [sum((reais(nz.L[k + q]) for q in range(n)), []) for k in range(i, j - n + 1, n)]
-
-
 def unidades_extra(nz) -> dict:
     """fatores que leitor_entrada._unidades não dá: momento (M) e rigidez rotacional (KROT)"""
-    i, j = nz.secao("UNITS")
-    k = i
-    while k < j and RE_REAL.match(nz.L[k]):
-        k += 1
-    rot = [l.strip() for l in nz.L[k:j]]
+    rot = nz.rotulos_unidades()
+
     def fator(pos, mapa, padrao):
         r = rot[pos] if pos < len(rot) else ""
         if not r:
@@ -43,9 +32,9 @@ def _rigida(v):
 
 def aplicar(nz, mod, ptrs, u):
     """ptrs = 15 ponteiros de cada elemento (na ordem de mod.elementos); u = fatores de unidade (com M e KROT)"""
-    unif = registros(nz, "UNIFORM", L.L_UNIFORME)
-    reds = registros(nz, "REDUCERS", L.L_REDUTOR)
-    juntas = registros(nz, "EXPJT", L.L_JUNTA)
+    unif = nz.registros("UNIFORM", len(L.L_UNIFORME))
+    reds = nz.registros("REDUCERS", len(L.L_REDUTOR))
+    juntas = nz.registros("EXPJT", len(L.L_JUNTA))
     atual = [None] * 9
     for e, p in zip(mod.elementos, ptrs):
         pu = p[L.PTR["UNIFORM"]]
@@ -72,7 +61,7 @@ def aplicar(nz, mod, ptrs, u):
 def _nos(nz, nome):
     """[(nó, matriz 9×6)] de todos os registros (2 nós cada)"""
     out = []
-    for r in registros(nz, nome, L.L_NOS):
+    for r in nz.registros(nome, len(L.L_NOS)):
         for q in range(2):
             o = 55 * q
             if len(r) >= o + 55 and r[o] > 0:
@@ -98,7 +87,7 @@ def _nodais(nz, mod, u):
 
 def admissiveis(nz, mod, u):
     """ALLOWBLS -> mod.admissiveis[ptr] = {nº da temperatura: Admissivel} (Sh/Sc 0 = do banco de materiais)"""
-    recs = registros(nz, "ALLOWBLS", L.L_ADMISSIVEL)
+    recs = nz.registros("ALLOWBLS", len(L.L_ADMISSIVEL))
     for p in {e.aloc_ptr for e in mod.elementos if e.aloc_ptr}:
         if p > len(recs):
             mod.admissiveis[p] = {c: Admissivel() for c in range(1, 10)}

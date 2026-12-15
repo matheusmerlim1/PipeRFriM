@@ -73,12 +73,12 @@ class DialogoAtualizacao(QDialog):
         self.escolha = self.ATUALIZAR
         if not self.clone and A.instalado_pelo_instalador():
             pai = self.parent()
-            if pai is not None and hasattr(pai, "_descartar_ok") and not pai._descartar_ok():
+            if pai is not None and hasattr(pai, "_pode_descartar") and not pai._pode_descartar():
                 return
             if A.chamar_instalador():                          # ele espera o programa fechar, troca e abre de novo
                 self.accept()
                 if pai is not None:
-                    pai.modificado = False
+                    pai.sujo = False                     # já confirmado acima: fechar sem perguntar de novo
                     pai.close()
                 return
         if not self.clone:
@@ -103,12 +103,12 @@ class DialogoAtualizacao(QDialog):
 
     def reiniciar(self):
         pai = self.parent()
-        if pai is not None and hasattr(pai, "_descartar_ok") and not pai._descartar_ok():
+        if pai is not None and hasattr(pai, "_pode_descartar") and not pai._pode_descartar():
             return
         subprocess.Popen([sys.executable, "-P", str(A.raiz_programa() / "PipeRFriM.py")],
                          cwd=str(A.raiz_programa()))
         if pai is not None:
-            pai.modificado = False
+            pai.sujo = False                     # já confirmado acima: fechar sem perguntar de novo
             pai.close()
         self.accept()
 

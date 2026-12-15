@@ -338,7 +338,7 @@ def ler_c2(caminho_c2) -> Modelo:
             mod.intersecoes += _intersecoes(A, int(p[10]), u)
         if p[9]:
             mod.admissiveis.setdefault(int(p[9]), _admissivel(A, int(p[9]), u))
-        el.sif_ptr, el.aloc_ptr = int(p[10]), int(p[9])
+        el.aloc_ptr = int(p[9])
     atual = 0
     for el in mod.elementos:                      # ALLOW_PTR só aparece onde muda (como no leitor_entrada)
         atual = el.aloc_ptr or atual

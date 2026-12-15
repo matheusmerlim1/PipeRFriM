@@ -10,16 +10,12 @@
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from . import combinar, materiais
 from .b31_3 import Tensoes, secao_ponta
 from .modelo import Caso, parcelas
 from .solver import Analise, Resultado
-
-RE_COMB = re.compile(r"^(?:L\d+\s*=\s*)?L(\d+)\s*([+-])\s*L(\d+)$")
-
 
 @dataclass
 class ResultadoCaso:

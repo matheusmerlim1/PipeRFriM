@@ -197,6 +197,33 @@ def _redutor(m, e, i, fis, novo):
         a = b
 
 
+def pedacos_soltos(m: Malha, restricoes) -> list:
+    """pedaços do modelo (ligados por trecho ou por CNODE) sem nenhuma restrição — ficam soltos no espaço:
+    [lista ordenada de nós do pedaço] (só nós do CAESAR, sem os auxiliares)"""
+    pai = {n: n for n in m.pos}
+
+    def raiz(n):
+        while pai[n] != n:
+            pai[n] = pai[pai[n]]
+            n = pai[n]
+        return n
+
+    def unir(a, b):
+        if a in pai and b in pai:
+            pai[raiz(a)] = raiz(b)
+    for t in m.trechos:
+        unir(t.a, t.b)
+    for r in restricoes:
+        if r.cnode:
+            unir(r.no, r.cnode)
+    presos = {raiz(r.no) for r in restricoes if r.no in pai}
+    grupos = {}
+    for n in m.pos:
+        if raiz(n) not in presos:
+            grupos.setdefault(raiz(n), []).append(n)
+    return [sorted(n for n in g if n > 0) for g in grupos.values()]
+
+
 def peso_linear(el, trecho_L, agua=False, fluido=True):
     """peso por comprimento (N/mm) do elemento: tubo + isolamento + fluido (WW: água, 1000 kg/m³)"""
     sec = Secao(el.od, el.t)

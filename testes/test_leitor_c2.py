@@ -108,7 +108,7 @@ def test_rodar_da_os_mesmos_numeros():
         assert qa.keys() == qb.keys()
         for no in qa:
             # forças (N): 0,1 % + 1 N; momentos (N·mm): 0,1 % + 150 N·mm — âncora 610 difere ~73 N·mm (0,07 N·m):
-            # equilíbrio de atrito sensível ao arredondamento das entradas; independe de TOL_S (medido 14/dez)
+            # equilíbrio de atrito sensível ao arredondamento das entradas; independe da tolerância do atrito (medido 14/dez)
             tol = 1e-3 * np.abs(qb[no]).max()
             assert np.allclose(qa[no][:3], qb[no][:3], atol=tol + 1.0), (c.definicao, no)
             assert np.allclose(qa[no][3:], qb[no][3:], atol=tol + 150.0), (c.definicao, no)

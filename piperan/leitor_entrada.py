@@ -18,7 +18,6 @@ MEIO = -2.0202
 # tipos de restrição (RES_TYPEID). Conferidos nos modelos de referência (saída "Rigid ANC/X/Y/Z/+Y"): 1, 2, 3, 4, 14.
 TIPO_RESTRICAO = {1: "ANC", 2: "X", 3: "Y", 4: "Z", 5: "RX", 6: "RY", 7: "RZ", 14: "+Y", 15: "-Y",
                   12: "+X", 13: "-X", 16: "+Z", 17: "-Z"}
-CONFERIDOS = {1, 2, 3, 4, 14}
 
 # rótulo de unidade -> fator para a unidade interna
 _COMPRIMENTO = {"mm.": 1.0, "cm.": 10.0, "m.": 1000.0, "in.": 25.4, "ft.": 304.8}
@@ -164,7 +163,7 @@ def ler(caminho) -> Modelo:
         pd = int(_f(r.get("REDUCER_PTR")))
         if redutores.get(pd, {}).get("od2", 0) > 0:
             e.redutor = dict(redutores[pd])
-        e.sif_ptr, e.aloc_ptr = int(_f(r.get("SIF_PTR"))), int(_f(r.get("ALLOW_PTR")))
+        e.aloc_ptr = int(_f(r.get("ALLOW_PTR")))
         pu = int(_f(r.get("UNIFLOAD_PTR")))
         if pu in uniformes:
             e.uniforme = list(uniformes[pu])

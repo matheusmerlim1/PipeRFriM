@@ -105,9 +105,6 @@ def comparar(ma, mb) -> dict:
             if (t[c] != u[c]) if tol is None else abs(t[c] - u[c]) > tol:
                 difs.append((t["el"].de, t["el"].para, u["el"].de, u["el"].para, c, t[c], u[c]))
 
-    def conj(lst):
-        return sorted((tuple(np.round(p / TOL).astype(int)), tp) for p, tp in lst)
-
     def casar(x, y):
         y = list(y)
         falta = []
