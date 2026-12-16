@@ -174,6 +174,9 @@ class Janela(ProjetoMixin, QMainWindow):
             if not self.fora_da_tela:
                 QMessageBox.warning(self, NOME, "Corrija antes de rodar:\n\n" + "\n".join(erros[:12]))
             return
+        from piperan.specs_locais import avisos_limite
+        for a in avisos_limite(self.mod):               # P acima do limite da spec na T informada: avisa, não bloqueia
+            self.log("aviso: " + a)
         if not self.mod.casos:
             self.mod.casos = casos_padrao(self.mod)
             self._listar_casos()

@@ -74,7 +74,8 @@ def ler_pecas(montagem: dict, pecas: list) -> tuple[dict, list]:
     ({props, refpoints [(nome, [x,y,z] m)], transform [16], suprimido, caminho})."""
     avisos = []
     linha = (montagem.get("TAG") or "").strip()
-    cab = {"UNITS-BORE": "INCH", "UNITS-CO-ORDS": "MM", "UNITS-WEIGHT": "KGS", "PIPELINE-REFERENCE": linha}
+    cab = {"UNITS-BORE": "INCH", "UNITS-CO-ORDS": "MM", "UNITS-WEIGHT": "KGS", "PIPELINE-REFERENCE": linha,
+           "PIPING-SPEC": (montagem.get("SPEC") or "").strip()}
     vazias = []
     for k, chave in CABECALHO.items():
         v = (montagem.get(k) or "").strip()

@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 os.environ.setdefault("PIPERFRIM_SEM_ATUALIZACAO", "1")      # testes não procuram versão nova no GitHub
 os.environ["PIPERFRIM_CONFIG"] = os.path.join(tempfile.mkdtemp(prefix="piperfrim_cfg_"), "cfg.ini")  # nada no registro
+os.environ["PIPERFRIM_SPECS"] = tempfile.mkdtemp(prefix="piperfrim_specs_")   # sem biblioteca de specs da máquina
 
 # testes que comparam com modelos REAIS do CAESAR (dados de cliente: ficam só na máquina, fora do git)
 DADOS = pathlib.Path(__file__).parent / "dados"

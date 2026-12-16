@@ -40,6 +40,16 @@ def _ajustar_pcf(mod, p: Path) -> list:
     return [f"parametros.json aplicado: {r['elementos']} elementos, {r['restricoes']} suportes"] + list(r.get("avisos", []))
 
 
+def _spec(mod, d) -> list:
+    """corrosão, parede e limite P × T da SPEC da linha (biblioteca de specs da máquina: specs_locais)"""
+    from .specs_locais import aplicar
+    spec = (d.get("cabecalho") or {}).get("PIPING-SPEC", "")
+    try:
+        return aplicar(mod, spec, {c.get("item-code") or "" for c in d.get("componentes", [])})
+    except Exception as e:  # noqa: BLE001 — biblioteca ilegível não impede abrir a linha
+        return [f"biblioteca de specs não lida ({e})"]
+
+
 def abrir(caminho, log=lambda t: None) -> tuple:
     """→ (Modelo, avisos, origem dos casos: "arquivo" | "saída do CAESAR" | "padrão")"""
     p = Path(caminho)
@@ -57,15 +67,17 @@ def abrir(caminho, log=lambda t: None) -> tuple:
         mod = ler(p)
     elif ext == ".pcf":
         from .pcf import converter
+        from .pcf_leitura import ler as ler_pcf
+        d = ler_pcf(p)
         mod, avisos = converter(p)
-        avisos = list(avisos) + _ajustar_pcf(mod, p)
+        avisos = list(avisos) + _ajustar_pcf(mod, p) + _spec(mod, d)
     elif ext == ".sldasm":
         from .pcf import converter_dados
         from .solidworks import ler_sldasm
         d, avisos = ler_sldasm(p, log=log)
         mod, av = converter_dados(d)
         semtp = any("temperatura/pressão não vieram" in a for a in avisos)
-        avisos = list(avisos) + [a for a in av if not (semtp and a.startswith("o PCF não traz"))]
+        avisos = list(avisos) + [a for a in av if not (semtp and a.startswith("o PCF não traz"))] + _spec(mod, d)
     elif ext == ".txt":
         from .leitor_entrada import casos_da_saida, ler
         mod = ler(p)
