@@ -197,7 +197,11 @@ def _props(ar, bore, ctx=None):
 
 def converter(caminho_pcf) -> tuple[Modelo, list]:
     """-> (Modelo, avisos)"""
-    d = pcf_leitura.ler(caminho_pcf)
+    return converter_dados(pcf_leitura.ler(caminho_pcf))
+
+
+def converter_dados(d: dict) -> tuple[Modelo, list]:
+    """dict de pcf_leitura.ler (ou de solidworks.ler_pecas) -> (Modelo, avisos)"""
     ub = PARA_MM.get(d["cabecalho"].get("UNITS-BORE", "MM").split()[0].upper() if d["cabecalho"].get("UNITS-BORE")
                      else "MM", 1.0)
     P = _Pontos()

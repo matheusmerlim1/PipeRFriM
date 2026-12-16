@@ -33,6 +33,7 @@ cada parte (menus e barras, entrada, auxiliares, lista/resultados, fundo do 3D, 
 ## Entradas
 - `.pfm` (projeto do PipeRFriM), `.C2` (modelo do CAESAR II), `.CII` (arquivo neutro), `_INPUT.TXT` (relatório de entrada do CAESAR);
 - `.pcf` (Piping Component File, de isométrico/modelo 3D) — conversão própria nas mesmas regras do PCF Interface.
+- `.SLDASM` (linha do SolidPlant no SOLIDWORKS) — lida direto da montagem, sem gerar PCF: abre um SOLIDWORKS próprio e invisível (precisa do SOLIDWORKS instalado; 1–2 min na primeira linha), só leitura. Tubos, curvas, tês, flanges, juntas, válvulas, Ø, parede, material e pesos vêm das peças; T/P das propriedades da linha (PIPELINE_TEMP, TRACING_SPEC, RATING, SYSTEM, SITE_TEST) quando preenchidas.
 
 ## Saídas
 - Arquivo › Salvar como… › "CAESAR II neutro (*.cii)": o modelo vai para o arquivo neutro do CAESAR (abre no CAESAR II).

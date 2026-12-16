@@ -117,12 +117,31 @@ class Janela(ProjetoMixin, QMainWindow):
             self.abrir(p)
 
     def abrir(self, caminho):
-        try:
-            mod, avisos, origem = abrir(caminho)
-        except Exception as e:  # noqa: BLE001
-            QMessageBox.critical(self, NOME, f"Não consegui abrir {Path(caminho).name}:\n{e}")
-            self.log(traceback.format_exc())
+        if Path(caminho).suffix.lower() == ".sldasm":     # SOLIDWORKS próprio: ~1 min — em segundo plano
+            if self._trab is not None:
+                return
+            self.log(f"Lendo {Path(caminho).name} num SOLIDWORKS próprio e invisível (pode levar 1 a 2 min)…")
+            self._trab = _Trabalho()
+            self._trab.pronto.connect(lambda r, erro: self._abriu(caminho, r, erro))
+            self._trab.rodar(lambda: abrir(caminho))
             return
+        try:
+            r = abrir(caminho)
+        except Exception:  # noqa: BLE001
+            r, erro = None, traceback.format_exc()
+        else:
+            erro = None
+        self._abriu(caminho, r, erro)
+
+    def _abriu(self, caminho, r, erro):
+        if Path(caminho).suffix.lower() == ".sldasm":
+            self._trab = None
+        if erro:
+            ultima = erro.strip().splitlines()[-1]
+            QMessageBox.critical(self, NOME, f"Não consegui abrir {Path(caminho).name}:\n{ultima}")
+            self.log(erro)
+            return
+        mod, avisos, origem = r
         self.mod, self.caminho, self.resultados = mod, Path(caminho), {}
         self.sujo = False
         self._titulo()

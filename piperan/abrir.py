@@ -1,7 +1,7 @@
 """Abrir qualquer entrada aceita → Modelo pronto para analisar (com casos de carga).
 
 .pfm (projeto do PipeRFriM), .C2 (CAESAR II), .CII (neutro), _INPUT.TXT (relatório de entrada; casos do _OUTPUT.TXT ao lado, se houver), .pcf (PCF; com parametros.json e leitura/ ao lado, aplica T/P/parede e tipos de suporte
-como o Modelador).
+como o Modelador), .SLDASM (linha do SolidPlant lida direto no SOLIDWORKS, sem PCF: piperan.solidworks).
 Sem casos no arquivo → casos recomendados (mesma regra do CAESAR, piperan.casos_padrao).
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .casos_padrao import casos_padrao
 
-EXTENSOES = "Modelos de tubulação (*.pfm *.C2 *.c2 *.CII *.cii *.pcf *.PCF *.TXT *.txt)"
+EXTENSOES = "Modelos de tubulação (*.pfm *.C2 *.c2 *.CII *.cii *.pcf *.PCF *.TXT *.txt *.SLDASM *.sldasm)"
 
 
 def _saida_ao_lado(p: Path):
@@ -40,7 +40,7 @@ def _ajustar_pcf(mod, p: Path) -> list:
     return [f"parametros.json aplicado: {r['elementos']} elementos, {r['restricoes']} suportes"] + list(r.get("avisos", []))
 
 
-def abrir(caminho) -> tuple:
+def abrir(caminho, log=lambda t: None) -> tuple:
     """→ (Modelo, avisos, origem dos casos: "arquivo" | "saída do CAESAR" | "padrão")"""
     p = Path(caminho)
     ext = p.suffix.lower()
@@ -59,6 +59,13 @@ def abrir(caminho) -> tuple:
         from .pcf import converter
         mod, avisos = converter(p)
         avisos = list(avisos) + _ajustar_pcf(mod, p)
+    elif ext == ".sldasm":
+        from .pcf import converter_dados
+        from .solidworks import ler_sldasm
+        d, avisos = ler_sldasm(p, log=log)
+        mod, av = converter_dados(d)
+        semtp = any("temperatura/pressão não vieram" in a for a in avisos)
+        avisos = list(avisos) + [a for a in av if not (semtp and a.startswith("o PCF não traz"))]
     elif ext == ".txt":
         from .leitor_entrada import casos_da_saida, ler
         mod = ler(p)
