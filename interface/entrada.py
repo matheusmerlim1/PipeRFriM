@@ -185,6 +185,10 @@ class Entrada(NavegacaoMixin, QWidget):
         self._atualizar_lista()
         self.ir(min(i, len(mod.elementos) - 1))
 
+    def reexibir(self):                       # depois de preparar() completar E, ν e densidades
+        if self.mod is not None and self.mod.elementos:
+            self._mostrar()
+
     def _lista_escolheu(self, r):
         if r >= 0 and r != self.i:
             self._gravar()

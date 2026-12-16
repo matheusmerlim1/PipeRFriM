@@ -44,7 +44,10 @@ class EditorCasos(QDialog):
         self.t = QTableWidget(0, 4)
         self.t.setHorizontalHeaderLabels(["Tipo", "Definição (ex.: W+T1+P1, L1-L2, L6+L29)", "Mult. de atrito",
                                           "Método (combinação)"])
-        self.t.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        cab = self.t.horizontalHeader()
+        cab.setSectionResizeMode(1, QHeaderView.Stretch)
+        for k in (0, 2, 3):                    # 15/dez: "Método (combinação)" saía cortado
+            cab.setSectionResizeMode(k, QHeaderView.ResizeToContents)
         bts = QHBoxLayout()
         for txt, f in (("Recomendados", self.recomendados), ("+ Caso", self.mais), ("− Caso", self.menos)):
             b = QPushButton(txt); b.clicked.connect(f); bts.addWidget(b)

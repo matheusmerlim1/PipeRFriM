@@ -58,6 +58,8 @@ class Quadro(QGroupBox):
         if rotulos_linha:
             t.setVerticalHeaderLabels(rotulos_linha)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        cab = t.horizontalHeader()                    # 15/dez: "MX (N·m)" cortado na doca estreita → rola, não corta
+        cab.setMinimumSectionSize(max(cab.fontMetrics().horizontalAdvance(c) for c in colunas) + 14)
         t.setMinimumHeight(min(60 + 26 * linhas, 290))
         t.itemChanged.connect(self._avisar)
         return t

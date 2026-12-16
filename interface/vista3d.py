@@ -10,6 +10,10 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout
 
 COR_TUBO, COR_RIGIDO, COR_DEF, COR_ORIG = "#a7bfdb", "#b7c3cf", "#2f7bd6", "#c8c8c8"   # aço azulado, como o CAESAR
 COR_APOIO = {"ANC": "#e02020", "GUIA": "#1fa84a", "VERT": "#1fa84a", "ROT": "#1fa84a", "MOLA": "#1fa84a"}
+# barra de cores das tensões: título curto e barra dentro da vista (15/dez: "% do admissível" saía cortado na borda)
+BARRA_TENSOES = {"title": "% adm.", "vertical": True, "fmt": "%.0f", "position_x": 0.86, "position_y": 0.12,
+                 "width": 0.05, "height": 0.7, "title_font_size": 14, "label_font_size": 12}
+DESLOC_BARRA = 0.3      # centro da janela deslocado: o desenho anda ~15 % da largura para a esquerda, longe da barra
 BRILHO = {"smooth_shading": True, "specular": 0.6, "specular_power": 25, "diffuse": 0.85, "ambient": 0.2}
 FUNDOS = {"branco": ("white", None, "black"), "cinza": ("#9a9ea4", "#d9dbde", "black"),
           "preto": ("#1c1f24", "#000000", "white")}       # embaixo, em cima (degradê), cor do texto
@@ -161,7 +165,7 @@ class Vista3D(QWidget):
         if pct is not None:
             vmax = max(100.0, max(pct.values(), default=0.0))
             pl.add_mesh(tubo, scalars="pct", cmap="jet", clim=(0.0, vmax), name="tubo",
-                        scalar_bar_args={"title": "% do admissível", "vertical": True, "fmt": "%.0f"}, **kw)
+                        scalar_bar_args=BARRA_TENSOES, **kw)
             self._marcar_pior()
         else:
             cor = COR_DEF if modo == 1 and tem_res else COR_TUBO
@@ -191,6 +195,7 @@ class Vista3D(QWidget):
             pass
         if reset:
             self.isometrica()
+        pl.camera.SetWindowCenter(DESLOC_BARRA if pct is not None else 0.0, 0.0)   # desenho fora da faixa da barra
         pl.render()
 
     def _posicoes(self, escala=0.0):
@@ -283,8 +288,10 @@ class Vista3D(QWidget):
         p = max(v, key=lambda t: t.pct)
         pos = self.malha.pos.get(p.no)
         if pos is not None:
-            self.pl.add_point_labels(np.array([pos]), [f"pior: {p.pct:.0f} % (nó {p.no})"], font_size=12,
-                                     text_color="#c0392b", name="pior", always_visible=True)
+            self.pl.add_points(np.array([pos]), color="#c0392b", point_size=14, render_points_as_spheres=True,
+                               name="pior_no")
+            self.pl.add_text(f"pior: {p.pct:.0f} % (nó {p.no})", position="upper_left", font_size=10,
+                             color="#c0392b", name="pior")       # texto no canto: não corta na borda
 
     def isometrica(self):
         self.pl.view_isometric()

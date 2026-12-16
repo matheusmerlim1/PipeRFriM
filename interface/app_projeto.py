@@ -179,6 +179,7 @@ class ProjetoMixin:
             return []
         self.entrada._gravar()
         erros = PJ.preparar(self.mod)
+        self.entrada.reexibir()                 # E a frio vazio → o do material, já na tela
         msg = f"Verificação: {len(erros)} erro(s)" if erros else "Verificação: sem erros — pode rodar (F5)"
         self.log(msg + ("".join("\n  " + x for x in erros)))
         self.statusBar().showMessage(msg)

@@ -147,6 +147,7 @@ class Janela(ProjetoMixin, QMainWindow):
         from piperan import casos as C
         self.entrada._gravar()
         erros = PJ.preparar(self.mod)
+        self.entrada.reexibir()                 # preparar preenche E/ν/densidade: a tela mostra o valor usado
         if erros:
             self.log("Modelo com erro:\n  " + "\n  ".join(erros))
             if not self.fora_da_tela:
