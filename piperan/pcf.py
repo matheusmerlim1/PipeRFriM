@@ -147,6 +147,9 @@ def _arestas(comps, P, unid_bore):
             tes[m] = c
             b = (c.get("ramal_bore") or 0.0) * unid_bore
             ars.append(dict(a=m, b=P.id(c["ramal"]), tipo="tubo", ba=b, bb=b, comp=c))
+        elif len(e) == 2 and t not in RIGIDOS and P.id(e[0][0]) == P.id(e[1][0]):
+            # tubo de comprimento nulo (SolidPlant: toco de 0,1 mm entre curvas encostadas) faria DE = PARA
+            avisos.append(f"{t} de comprimento nulo ({np.linalg.norm(e[1][0] - e[0][0]):.1f} mm) ignorado")
         elif len(e) == 2:
             tipo = "rigido" if t in RIGIDOS else ("reducao" if t.startswith("REDUCER") else "tubo")
             if t not in RIGIDOS and t not in RETOS and not t.startswith("REDUCER"):

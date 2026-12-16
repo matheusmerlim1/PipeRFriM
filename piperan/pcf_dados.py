@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import re
 
-from . import pcf_leitura, tubos
+import numpy as np
+
+from . import pcf_leitura, sw_suportes, tubos
 from .caesar import cmat
 from .modelo import Intersecao, Restricao
 
@@ -206,6 +208,9 @@ class Contexto:
             av.append("o PCF não traz pressão: preencha P1 antes de analisar")
         for lst in sup_em.values():
             for c in lst:
+                if c.get("tipos"):
+                    av.append(sw_suportes.aviso(c))
+                    continue
                 tipo = tipo_suporte(c)
                 if tipo != "ANC":
                     av.append(f"suporte {c.get('tag') or c.get('support-tag') or c.get('item-code') or ''} "
@@ -218,10 +223,15 @@ def restricoes_e_tes(mod, P, inc, ars, tes, sup_em, no_de):
         if i not in no_de:
             continue
         for c in lst:
+            tag = c.get("support-tag") or c.get("tag") or ""
+            if c.get("tipos"):                                   # suporte lido do SOLIDWORKS (sw_suportes)
+                for tipo, cos in sw_suportes.restricoes(c, _vertical(P, ars, inc.get(i, []))):
+                    mod.restricoes.append(Restricao(no=no_de[i], tipo=tipo, cos=cos, tag=tag,
+                                                    mola="projetar" if tipo == "MOLA" else ""))
+                continue
             tipo = tipo_suporte(c)
             cos = {"ANC": (0.0, 0.0, 0.0), "+Y": (0.0, 1.0, 0.0), "X": (1.0, 0.0, 0.0), "Z": (0.0, 0.0, 1.0)}[tipo]
-            mod.restricoes.append(Restricao(no=no_de[i], tipo=tipo, cos=cos,
-                                            tag=c.get("support-tag") or c.get("tag") or ""))
+            mod.restricoes.append(Restricao(no=no_de[i], tipo=tipo, cos=cos, tag=tag))
     for i, lst in inc.items():
         if len(lst) >= 3 and i in no_de:
             c = tes.get(i)
@@ -231,6 +241,16 @@ def restricoes_e_tes(mod, P, inc, ars, tes, sup_em, no_de):
             else:
                 tipo = (1 if sk == "TERF" else 3) if c is not None else 2     # TEBW, TESW, TE** (1001-P) = 3
             mod.intersecoes.append(Intersecao(no=no_de[i], tipo=tipo))
+
+
+def _vertical(P, ars, ks) -> bool:
+    """o tubo no ponto é vertical (PCF: Z = elevação)?"""
+    for k in ks:
+        v = P.p[ars[k]["b"]] - P.p[ars[k]["a"]]
+        n = float(np.linalg.norm(v))
+        if n > 0:
+            return abs(v[2]) / n > 0.99
+    return False
 
 
 def tipo_suporte(c) -> str:

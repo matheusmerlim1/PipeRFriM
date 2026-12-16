@@ -20,7 +20,7 @@ import re
 
 import numpy as np
 
-from . import pcf_leitura
+from . import pcf_leitura, sw_suportes
 
 # propriedade da montagem → chave do cabeçalho do PCF (o ISOGEN do SolidPlant faz a mesma troca)
 CABECALHO = {"PIPELINE_TEMP": "PIPELINE-TEMP", "TRACING_SPEC": "TRACING-SPEC", "PIPELINE_TYPE": "PIPELINE-TYPE",
@@ -86,15 +86,15 @@ def ler_pecas(montagem: dict, pecas: list) -> tuple[dict, list]:
     if vazias:
         avisos.append(f"montagem da linha sem {', '.join(vazias)} (propriedades da linha no SolidPlant): "
                       "temperatura/pressão não vieram do modelo — preencha T1/P1 antes de analisar")
-    comps, mats, ignorados, um_lado = [], {}, {}, []
+    comps, mats, ignorados, um_lado, sups = [], {}, {}, [], []
     for pc in pecas:
         pr = pc.get("props") or {}
+        if pc.get("transform") is not None and sw_suportes.e_suporte(pc):     # suporte: vale mesmo suprimido
+            sups.append(sw_suportes.componente(pc, linha, _global(pc["transform"], [0, 0, 0])))
+            continue
         if pc.get("suprimido") or pc.get("transform") is None:
             continue
         tipo = tipo_pcf(pr)
-        caminho = (pc.get("caminho") or "").replace("/", "\\").lower()
-        if tipo is None and "\\pipe support\\" in caminho:
-            tipo = "SUPPORT"
         if tipo is None:
             continue                                        # corpo provisório / esboço da rota
         T = pc["transform"]
@@ -112,10 +112,7 @@ def ler_pecas(montagem: dict, pecas: list) -> tuple[dict, list]:
         if c["item-code"]:
             mats.setdefault(c["item-code"], {"DESCRIPTION": pr.get("DESCRIPTION") or "",
                                              "MATERIAL": pr.get("MAT_GRADE") or ""})
-        if tipo == "SUPPORT":
-            c["co"] = org
-            c["support-tag"] = c["tag"] or (pc.get("nome") or "")
-        elif tipo == "ELBOW" and len(ports) == 2:
+        if tipo == "ELBOW" and len(ports) == 2:
             c["ends"] = [(ports[0], main), (ports[1], main)]
             c["centro"] = org
         elif tipo == "TEE" and len(ports) >= 3:
@@ -138,10 +135,8 @@ def ler_pecas(montagem: dict, pecas: list) -> tuple[dict, list]:
     avisos += _segunda_ponta(um_lado, comps)
     for t, n in sorted(ignorados.items()):
         avisos.append(f"{n} peça(s) {t} com portas que não reconheço — ignorada(s)")
-    sups = [c for c in comps if c["tipo"] == "SUPPORT"]
-    if sups:
-        avisos.append(f"{len(sups)} suporte(s) da pasta Pipe Support lidos na origem da peça, como apoio +Y — "
-                      "confira posição e tipo de cada um")
+    avisos += sw_suportes.ao_eixo(sups, comps)
+    comps += [s for s in sups if not any("ignorado" in a and s["support-tag"] in a for a in avisos)]
     return {"cabecalho": cab, "linha": linha, "componentes": comps, "materiais": mats}, avisos
 
 
@@ -205,10 +200,39 @@ def ler_sldasm(caminho, log=lambda t: None) -> tuple[dict, list]:
                 tr = None
             pecas.append({"nome": comp.Name2, "caminho": _p(comp, "GetPathName"), "suprimido": _p(comp, "IsSuppressed"),
                           "transform": tr, "props": _props(m, ""), "refpoints": _refpoints(m)})
+        pecas += _suportes_suprimidos(sw, doc, {p["nome"] for p in pecas}, log)
         log(f"{len(pecas)} peças lidas")
     finally:
         sw.CloseDoc(_p(doc, "GetTitle"))
     return ler_pecas(mont, pecas)
+
+
+def _suportes_suprimidos(sw, doc, vistos, log) -> list:
+    """suporte suprimido não tem peça carregada: posição do componente + propriedades abrindo a peça (só leitura)"""
+    import pythoncom
+    import win32com.client as W
+    out, cache = [], {}
+    for comp in (doc.GetComponents(False) or []):
+        if comp.Name2 in vistos or not _p(comp, "IsSuppressed"):
+            continue
+        cam = _p(comp, "GetPathName") or ""
+        if "\\pipe support\\" not in cam.replace("/", "\\").lower():
+            continue
+        if cam not in cache:
+            e = W.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            w = W.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            m = sw.OpenDoc6(cam, 1, 1 | 2, "", e, w)                   # peça; silencioso + somente leitura
+            cache[cam] = _props(m, "") if m is not None else {}
+            if m is not None:
+                sw.CloseDoc(_p(m, "GetTitle"))
+        try:
+            tr = list(_p(comp, "Transform2").ArrayData)
+        except Exception:  # noqa: BLE001
+            tr = None
+        out.append({"nome": comp.Name2, "caminho": cam, "suprimido": True, "transform": tr, "props": cache[cam]})
+    if out:
+        log(f"{len(out)} suporte(s) suprimido(s) lidos da pasta Pipe Support")
+    return out
 
 
 def _p(o, n, *a):
