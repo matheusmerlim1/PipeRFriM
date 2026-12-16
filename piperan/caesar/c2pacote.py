@@ -9,13 +9,14 @@ Quem lê os arquivos do pacote é leitor_c2.arquivos.
 """
 import re
 import zlib
+from pathlib import Path
 
 CAB_INTERNO = 264
 
 
 def fluxos(c2):
     """[(deslocamento, dados descompactados)] de todos os fluxos zlib do pacote"""
-    b = open(c2, "rb").read()
+    b = Path(c2).read_bytes()
     out, i = [], 0
     while True:
         j = b.find(b"x\x9c", i)

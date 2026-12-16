@@ -193,3 +193,18 @@ def test_tabelas_depois_dos_cabides_no_lugar_certo():
     assert np.allclose(c.elementos[0].d, [1500, 0, 0]) and abs(c.elementos[0].od - 168.3) < 0.1
     assert [(e.de, e.para, round(e.redutor["od2"], 1), round(e.redutor["t2"], 1)) for e in c.elementos if e.redutor] \
         == [(100, 110, 273.1, 15.1)]
+
+
+def test_leitores_do_caesar_fecham_o_arquivo(tmp_path):
+    """15/dez: ler_c2 deixava o .C2 aberto (ResourceWarning "unclosed file") — no Windows isso trava apagar/regravar o job"""
+    import gc
+    import warnings
+    from piperan.caesar.leitor_c2 import ler_c2
+    c2s = sorted(Path(__file__).parent.glob("dados/**/*.C2"))
+    if not c2s:
+        pytest.skip("sem .C2 em testes/dados")
+    with warnings.catch_warnings(record=True) as ws:
+        warnings.simplefilter("always", ResourceWarning)
+        ler_c2(c2s[0])
+        gc.collect()
+    assert not [w for w in ws if issubclass(w.category, ResourceWarning)]

@@ -5,6 +5,7 @@ ELEMENTS: cada elemento = 9 linhas de reais (53 valores) + linhas de inteiros/no
 Quem monta o Modelo é leitor_cii.py / leitor_cii_aux.py; quem grava é escrever_cii.py.
 """
 import re
+from pathlib import Path
 
 RE_REAL = re.compile(r"^\s*-?\d\.\d{6}E[+-]\d{2}")
 
@@ -27,7 +28,7 @@ def linha_inteiros(vals):
 class Neutro:
     def __init__(self, caminho):
         self.caminho = caminho
-        self.L = open(caminho, encoding="latin1").read().splitlines()
+        self.L = Path(caminho).read_text(encoding="latin1").splitlines()
 
     def secao(self, nome):
         i = next(k for k, l in enumerate(self.L) if l.startswith("#$ " + nome))

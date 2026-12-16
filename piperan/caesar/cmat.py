@@ -36,7 +36,7 @@ def _validos(v):
 @lru_cache(maxsize=None)
 def registros(caminho: str | None = None) -> list:
     """[{nome, numero, codigo, densidade_psi, E_psi, nu, T_F, alfa}] de todos os registros do arquivo"""
-    b = open(caminho or CMAT, "rb").read()
+    b = Path(caminho or CMAT).read_bytes()
     out = []
     for off in range(0, len(b) - REG + 1, REG):
         nome = b[off:off + 16]

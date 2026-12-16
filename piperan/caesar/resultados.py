@@ -8,6 +8,7 @@ Tipos: DISPLACEMENT, RESTRAINT, GLOBAL, LOCAL, STRESS, COMPONENT_STRESS, DNV_COM
 ler(caminho)            -> {nº do caso: {"nome", "tipo", "definicao", "aprovado", "relatorios": {TIPO: [dict]}}}
 """
 import re
+from pathlib import Path
 
 # tipo do caso com HÍFEN ("Alt-SUS", "Alt-OCC"): regressão 27/nov — com \w+ o cabeçalho dos casos Alt-SUS não casava e
 # as tensões deles iam parar no relatório do caso ANTERIOR (OPE)
@@ -26,7 +27,7 @@ def _num(s):
 def ler(caminho):
     casos = {}
     atual = colunas = None
-    for linha in open(caminho, encoding="latin1"):
+    for linha in Path(caminho).read_text(encoding="latin1").splitlines():
         linha = linha.rstrip("\r\n")
         m = RE_CAB.match(linha)
         if m:
