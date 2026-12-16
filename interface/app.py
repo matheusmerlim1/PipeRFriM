@@ -138,6 +138,8 @@ class Janela(ProjetoMixin, QMainWindow):
         for a in avisos:
             self.log("aviso: " + a)
         self.log(f"Aberto {caminho}")
+        if avisos:                                  # PCF: o que foi presumido (parede, material, T/P, apoios) à vista
+            self.abas_baixo.setCurrentWidget(self.txt_log)
         self._habilitar()
 
     # ------------------------------------------------------------------ análise

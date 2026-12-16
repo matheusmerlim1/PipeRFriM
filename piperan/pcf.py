@@ -24,9 +24,10 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import pcf_leitura
+from . import pcf_dados, pcf_leitura
+from .pcf_dados import restricoes_e_tes as _restricoes_e_tes, tipo_suporte  # noqa: F401
 from .caesar import cmat
-from .modelo import G, Admissivel, Curva, Elemento, Intersecao, Modelo, Restricao
+from .modelo import G, Admissivel, Curva, Elemento, Modelo
 
 TOL = 0.5            # mm: pontos iguais
 ANG_MIN = 5.0        # graus: curva menor é reta
@@ -61,9 +62,8 @@ def _valor(attr, n, mapa, padrao=None):
     v = attr.get(n)
     if not v:
         return padrao
-    try:
-        x = float(v[0])
-    except ValueError:
+    x = pcf_leitura.numero(v[0])
+    if x is None:
         return padrao
     u = (v[1].upper() if len(v) > 1 else "")
     return x * mapa.get(u, 1.0) if mapa else x
@@ -73,7 +73,9 @@ def _temperatura(attr):
     v = attr.get(2)
     if not v:
         return 0.0
-    x = float(v[0].rstrip("."))
+    x = pcf_leitura.numero(v[0].rstrip("."))
+    if x is None:
+        return 0.0
     return (x - 32) * 5 / 9 if len(v) > 1 and v[1].upper().startswith("F") else x
 
 
@@ -140,6 +142,11 @@ def _arestas(comps, P, unid_bore):
             if "ramal" in c:
                 # o PCFInterface dá ao elemento do ramal o Ø da CORRIDA até o próximo ponto notável (caso_a, tê 2×1")
                 ars.append(dict(a=m, b=P.id(c["ramal"]), tipo="tubo", ba=bo(0), bb=bo(0), comp=c))
+        elif t in RETOS and t != "PIPE" and len(e) < 2 and "centro" in c and "ramal" in c:
+            m = P.id(c["centro"])                      # OLET (SolidPlant): só centro (no eixo da corrida) e ramal
+            tes[m] = c
+            b = (c.get("ramal_bore") or 0.0) * unid_bore
+            ars.append(dict(a=m, b=P.id(c["ramal"]), tipo="tubo", ba=b, bb=b, comp=c))
         elif len(e) == 2:
             tipo = "rigido" if t in RIGIDOS else ("reducao" if t.startswith("REDUCER") else "tubo")
             if t not in RIGIDOS and t not in RETOS and not t.startswith("REDUCER"):
@@ -150,9 +157,8 @@ def _arestas(comps, P, unid_bore):
 
 def _dividir_nos_suportes(ars, sups, P):
     """suporte no MEIO de um tubo (1001-P: CO-ORDS fora das pontas) -> divide o tubo no ponto"""
-    pontas = {x for a in ars for x in (a["a"], a["b"])}
-    for i, _ in sups:
-        if i in pontas:
+    for i, c0 in sups:                     # (o OLET é ponta do próprio ramal, mas fica no MEIO da corrida)
+        if any(i in (a["a"], a["b"]) for a in ars if a["comp"] is not c0):
             continue
         q = P.p[i]
         for k, a in enumerate(ars):
@@ -164,7 +170,6 @@ def _dividir_nos_suportes(ars, sups, P):
             if 0 < w < 1 and np.linalg.norm(A + w * v - q) < 1.0:
                 ars[k] = dict(a, b=i, bb=a["ba"] + w * (a["bb"] - a["ba"]))
                 ars.append(dict(a, a=i, ba=ars[k]["bb"]))
-                pontas.add(i)
                 break
 
 
@@ -174,16 +179,20 @@ def _chave(ar):
     return tuple(tuple(a.get(n) or ()) for n in (1, 2, 4, 5, 7, 9, 10))
 
 
-def _props(ar, bore):
-    """propriedades do elemento a partir do componente da 1ª aresta"""
+def _props(ar, bore, ctx=None):
+    """propriedades do elemento a partir do componente da 1ª aresta; ctx (pcf_dados.Contexto) completa o que o
+    componente não traz (parede/material do catálogo, T/P do cabeçalho da linha) e anota o que foi presumido"""
     c, attr = ar["comp"], ar["comp"]["attr"]
     od, t_std = od_parede(bore)
     nome, num = _material_nome(" ".join(attr.get(3) or []))
-    return dict(od=od, t=_valor(attr, 4, PARA_MM) or t_std, t_isol=_valor(attr, 5, PARA_MM, 0.0),
-                rho_isol=_valor(attr, 6, PARA_KGMM3, 0.0), corrosao=_valor(attr, 7, PARA_MM, 0.0),
-                rho_fluido=_valor(attr, 9, PARA_KGMM3, 0.0), P1=_valor(attr, 1, PARA_MPA, 0.0),
-                P_hidro=_valor(attr, 10, PARA_MPA, 0.0), T1=_temperatura(attr), material=nome, material_no=num,
-                linha=c.get("linha", ""))
+    pr = dict(od=od, t=_valor(attr, 4, PARA_MM) or t_std, t_isol=_valor(attr, 5, PARA_MM, 0.0),
+              rho_isol=_valor(attr, 6, PARA_KGMM3, 0.0), corrosao=_valor(attr, 7, PARA_MM, 0.0),
+              rho_fluido=_valor(attr, 9, PARA_KGMM3, 0.0), P1=_valor(attr, 1, PARA_MPA, 0.0), P2=0.0, T2=0.0,
+              P_hidro=_valor(attr, 10, PARA_MPA, 0.0), T1=_temperatura(attr), material=nome, material_no=num,
+              linha=c.get("linha", ""))
+    if ctx is not None:
+        ctx.completar(pr, c, attr, nps(bore) if bore else 0.0)
+    return pr
 
 
 def converter(caminho_pcf) -> tuple[Modelo, list]:
@@ -192,8 +201,11 @@ def converter(caminho_pcf) -> tuple[Modelo, list]:
     ub = PARA_MM.get(d["cabecalho"].get("UNITS-BORE", "MM").split()[0].upper() if d["cabecalho"].get("UNITS-BORE")
                      else "MM", 1.0)
     P = _Pontos()
+    d["componentes"], rep = pcf_dados.sem_repetidos(d["componentes"])
     ars, tes, sups, avisos = _arestas(d["componentes"], P, ub)
-    _dividir_nos_suportes(ars, sups, P)
+    avisos = rep + avisos
+    ctx = pcf_dados.Contexto(d, ub)
+    _dividir_nos_suportes(ars, sups + [(i, c) for i, c in tes.items() if c["tipo"] in RETOS], P)
     inc = {}
     for k, a in enumerate(ars):
         inc.setdefault(a["a"], []).append(k)
@@ -249,7 +261,8 @@ def converter(caminho_pcf) -> tuple[Modelo, list]:
                 j_prox = ar["b"] if ar["a"] == j else ar["a"]
                 arestas.append((ar, ar["ba"] if ar["a"] == j else ar["bb"]))
                 if ar["tipo"] == "rigido":
-                    peso += _valor(ar["comp"]["attr"], 8, PARA_KG, 0.0) or 0.0
+                    peso += (_valor(ar["comp"]["attr"], 8, PARA_KG, 0.0) if 8 in ar["comp"]["attr"]
+                             else pcf_dados.peso_kg(ar["comp"], d["cabecalho"].get("UNITS-WEIGHT")))
                 j = j_prox
                 livres = [q for q in inc[j] if q not in usadas]
                 if ar["tipo"] == "curva" or notavel(j, k, livres[0] if len(livres) == 1 else None):
@@ -265,9 +278,10 @@ def converter(caminho_pcf) -> tuple[Modelo, list]:
                 no_de.setdefault(j, para)
             fim_nom = caesar(curva["vertice"]) if curva else caesar(P.p[j])
             nominal.setdefault(para, fim_nom)
-            pr = _props(ar0, bore0)
+            pr = _props(ar0, bore0, ctx)
             e = Elemento(de=de, para=para, d=fim_nom - ini, od=pr["od"], t=pr["t"], t_isol=pr["t_isol"],
-                         corrosao=pr["corrosao"], T=[pr["T1"]] + [0.0] * 8, P=[pr["P1"]] + [0.0] * 8,
+                         corrosao=pr["corrosao"], T=[pr["T1"], pr["T2"]] + [0.0] * 7,
+                         P=[pr["P1"], pr["P2"]] + [0.0] * 7,
                          P_hidro=pr["P_hidro"], rho_isol=pr["rho_isol"], rho_fluido=pr["rho_fluido"],
                          material=pr["material"], material_no=pr["material_no"], linha=pr["linha"])
             if curva:
@@ -323,7 +337,7 @@ def converter(caminho_pcf) -> tuple[Modelo, list]:
         material_do_banco(e)
         e.aloc_ptr = 1
     mod.admissiveis[1] = {c: Admissivel() for c in range(1, 10)}
-    return mod, avisos
+    return mod, avisos + ctx.avisos(mod, sup_em)
 
 
 ACO_CARBONO = {"E": 29.4e6 * 6.894757e-3, "nu": 0.292, "rho": 0.283 * 0.45359237 / 16387.064}   # MPa, —, kg/mm³
@@ -360,30 +374,3 @@ def material_do_banco(e):
     e.E_quente = [cmat.modulo(T, numero=e.material_no) if T else e.E for T in e.T]
     e.nu = r["nu"]
     e.rho_tubo = r["densidade"] * 0.45359237 / 16387.064
-
-
-def _restricoes_e_tes(mod, P, inc, ars, tes, sup_em, no_de):
-    for i, lst in sup_em.items():
-        if i not in no_de:
-            continue
-        for c in lst:
-            tipo = tipo_suporte(c)
-            cos = {"ANC": (0.0, 0.0, 0.0), "+Y": (0.0, 1.0, 0.0), "X": (1.0, 0.0, 0.0), "Z": (0.0, 0.0, 1.0)}[tipo]
-            mod.restricoes.append(Restricao(no=no_de[i], tipo=tipo, cos=cos, tag=c.get("support-tag") or ""))
-    for i, lst in inc.items():
-        if len(lst) >= 3 and i in no_de:
-            c = tes.get(i)
-            sk = (c or {}).get("skey", "").upper()
-            tipo = (1 if sk == "TERF" else 3) if c is not None else 2     # TEBW, TESW, TE** (1001-P) = 3
-            mod.intersecoes.append(Intersecao(no=no_de[i], tipo=tipo))
-
-
-def tipo_suporte(c) -> str:
-    """ANCH / NAME ASSY_SH_CL = ANC; SKID e direção UP/DOWN = +Y (teste1: SKID NORTH/SOUTH também +Y);
-    guia EAST/WEST = X, NORTH/SOUTH = Z (1001-P: GenericGuide WEST -> X)"""
-    sk, nome, dr = c.get("skey", "").upper(), (c.get("name") or "").upper(), c.get("direcao", "")
-    if sk.startswith("ANC") or "SH_CL" in nome:
-        return "ANC"
-    if sk == "SKID" or dr in ("UP", "DOWN", ""):
-        return "+Y"
-    return "X" if dr in ("EAST", "WEST") else ("Z" if dr in ("NORTH", "SOUTH") else "+Y")
