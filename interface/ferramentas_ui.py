@@ -76,6 +76,25 @@ def girar(j, i=None, k=None, eixo=None, graus=None):
     return True
 
 
+def suporte_pronto(j, no=None, chave=None):
+    """põe um suporte da biblioteca num nó (desenho 3D + restrições com a tag do suporte)"""
+    from piperan import suportes as SP
+    if no is None:
+        cb = QComboBox()
+        for k, (nome, _, desc) in SP.BIBLIOTECA.items():
+            cb.addItem(f"{nome} — {desc}", k)
+        w = _spin(j.mod.elementos[j.entrada.i].para)
+        if not _Caixa(j, "Suporte pronto", [("Nó:", w), ("Suporte:", cb)]).exec():
+            return False
+        no, chave = w.value(), cb.currentData()
+    if no not in {n for e in j.mod.elementos for n in (e.de, e.para)}:
+        return _erro(j, f"o nó {no} não existe")
+    s = SP.criar(j.mod, no, chave)
+    tipos = " + ".join(r.tipo for r in j.mod.restricoes if r.tag == s["tag"])
+    _pronto(j, f"Suporte {s['tag']} ({SP.BIBLIOTECA[chave][0]}) no nó {no}: {tipos}.")
+    return True
+
+
 def duplicar(j, i=None, k=None):
     if i is None:
         r = _trecho(j, "Duplicar trecho")

@@ -86,8 +86,9 @@ class Vista3D(QWidget):
         self.ck_apoios = QCheckBox("Apoios", checked=True)
         self.ck_comp = QCheckBox("Comprimentos")
         self.ck_tes = QCheckBox("Tês/SIF")
+        self.ck_suportes = QCheckBox("Suportes 3D", checked=True)     # desenho dos suportes (prontos/importados)
         self.estilo = "solido"                       # solido | translucido | aramado | linha (como o CAESAR)
-        for w in (self.ck_nos, self.ck_apoios, self.ck_comp, self.ck_tes):
+        for w in (self.ck_nos, self.ck_apoios, self.ck_comp, self.ck_tes, self.ck_suportes):
             w.setVisible(False)                      # ligados pelos ícones da barra Exibição
         for w in (QLabel("Mostrar:"), self.cb_modo, QLabel("Escala da deformada:"), self.sp_escala):
             h.addWidget(w)
@@ -101,7 +102,7 @@ class Vista3D(QWidget):
             w.currentIndexChanged.connect(lambda *_: self.desenhar())
         self.sp_escala.valueChanged.connect(lambda *_: self.desenhar())
         self.ck_nos.toggled.connect(lambda *_: self.desenhar())
-        for w in (self.ck_apoios, self.ck_comp, self.ck_tes):
+        for w in (self.ck_apoios, self.ck_comp, self.ck_tes, self.ck_suportes):
             w.toggled.connect(lambda *_: self.desenhar())
         if getattr(self.pl, "iren", None) is not None:      # sem tela (testes) não há interator para clicar
             try:
@@ -172,6 +173,8 @@ class Vista3D(QWidget):
             pl.add_mesh(tubo, scalars="rigido", cmap=[cor, COR_RIGIDO], clim=(0, 1), show_scalar_bar=False,
                         name="tubo", **kw)
         pos = self._posicoes(escala)
+        if self.ck_suportes.isChecked():
+            self._suportes()
         if self.ck_apoios.isChecked():
             self._apoios(pos)
         if self.ck_comp.isChecked():
@@ -280,6 +283,20 @@ class Vista3D(QWidget):
             self.pl.add_point_labels(np.array([q for q, _ in rotulos]), [t for _, t in rotulos], font_size=9,
                                      text_color="#1a8f3c", shape=None, show_points=False, name="rotulos_apoios",
                                      always_visible=True)
+
+    def _suportes(self):
+        """desenho dos suportes (fixos: na posição sem deformar), ligado à restrição de mesma tag"""
+        from interface.suportes3d import COR_SUPORTE, pecas
+        from piperan.suportes import onde
+        R = self._raio_no()
+        ms = []
+        for s, no in onde(self.mod):
+            p = self.malha.pos.get(no)
+            if p is not None:
+                ms += pecas(s, p, R.get(no, 50.0), self._eixo_no(no))
+        if ms:
+            m = ms[0].merge(ms[1:]) if len(ms) > 1 else ms[0]
+            self.pl.add_mesh(m, color=COR_SUPORTE, name="suportes", smooth_shading=False, specular=0.3)
 
     def _marcar_pior(self):
         v = [t for t in self.tensoes or [] if t.admissivel]

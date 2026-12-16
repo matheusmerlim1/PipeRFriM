@@ -57,6 +57,13 @@ def _global(transform, p):
     return np.array([g[1], -g[0], g[2]]) * 1000.0          # → PCF (Leste, Norte, Cima) mm
 
 
+def _global_n(transform, pts):
+    """vários pontos (n, 3) da peça (m) → PCF (Leste, Norte, Cima) mm"""
+    a = np.asarray(transform, float)
+    g = np.asarray(pts, float).reshape(-1, 3) @ a[:9].reshape(3, 3) * (a[12] or 1.0) + a[9:12]
+    return np.c_[g[:, 1], -g[:, 0], g[:, 2]] * 1000.0
+
+
 def _eixo_x(transform):
     R = np.asarray(transform, float)[:9].reshape(3, 3)
     v = R[0]                                                # x local em coordenadas globais
@@ -90,7 +97,10 @@ def ler_pecas(montagem: dict, pecas: list) -> tuple[dict, list]:
     for pc in pecas:
         pr = pc.get("props") or {}
         if pc.get("transform") is not None and sw_suportes.e_suporte(pc):     # suporte: vale mesmo suprimido
-            sups.append(sw_suportes.componente(pc, linha, _global(pc["transform"], [0, 0, 0])))
+            s = sw_suportes.componente(pc, linha, _global(pc["transform"], [0, 0, 0]))
+            if pc.get("malha"):                                # desenho de como foi criado (malha da peça)
+                s["malha"] = _global_n(pc["transform"], pc["malha"]).reshape(-1, 3, 3)
+            sups.append(s)
             continue
         if pc.get("suprimido") or pc.get("transform") is None:
             continue
@@ -198,8 +208,11 @@ def ler_sldasm(caminho, log=lambda t: None) -> tuple[dict, list]:
                 tr = list(_p(comp, "Transform2").ArrayData)
             except Exception:  # noqa: BLE001
                 tr = None
-            pecas.append({"nome": comp.Name2, "caminho": _p(comp, "GetPathName"), "suprimido": _p(comp, "IsSuppressed"),
-                          "transform": tr, "props": _props(m, ""), "refpoints": _refpoints(m)})
+            pc = {"nome": comp.Name2, "caminho": _p(comp, "GetPathName"), "suprimido": _p(comp, "IsSuppressed"),
+                  "transform": tr, "props": _props(m, ""), "refpoints": _refpoints(m)}
+            if sw_suportes.e_suporte(pc):
+                pc["malha"] = _malha(m)
+            pecas.append(pc)
         pecas += _suportes_suprimidos(sw, doc, {p["nome"] for p in pecas}, log)
         log(f"{len(pecas)} peças lidas")
     finally:
@@ -222,17 +235,30 @@ def _suportes_suprimidos(sw, doc, vistos, log) -> list:
             e = W.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             w = W.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             m = sw.OpenDoc6(cam, 1, 1 | 2, "", e, w)                   # peça; silencioso + somente leitura
-            cache[cam] = _props(m, "") if m is not None else {}
+            cache[cam] = (_props(m, ""), _malha(m)) if m is not None else ({}, [])
             if m is not None:
                 sw.CloseDoc(_p(m, "GetTitle"))
         try:
             tr = list(_p(comp, "Transform2").ArrayData)
         except Exception:  # noqa: BLE001
             tr = None
-        out.append({"nome": comp.Name2, "caminho": cam, "suprimido": True, "transform": tr, "props": cache[cam]})
+        out.append({"nome": comp.Name2, "caminho": cam, "suprimido": True, "transform": tr, "props": cache[cam][0],
+                    "malha": cache[cam][1]})
     if out:
         log(f"{len(out)} suporte(s) suprimido(s) lidos da pasta Pipe Support")
     return out
+
+
+def _malha(m) -> list:
+    """triângulos da peça (coordenadas da peça, m): [x, y, z] × 3 por triângulo"""
+    tri = []
+    try:
+        for b in (m.GetBodies2(0, True) or []):                 # corpos sólidos visíveis
+            for f in (b.GetFaces() or []):
+                tri += list(f.GetTessTriangles(True) or [])
+    except Exception:  # noqa: BLE001 — sem malha: o desenho fica o paramétrico
+        return []
+    return np.asarray(tri, float).reshape(-1, 3, 3).tolist() if tri else []
 
 
 def _p(o, n, *a):

@@ -134,6 +134,7 @@ class Modelo:
     t_ambiente: float = 21.11                    # °C (70 °F, padrão do CAESAR)
     notas: str = ""                              # notas do projeto (página de título)
     incremento: int = 10                         # passo dos nós novos (Continuar)
+    suportes: list = field(default_factory=list)     # suportes prontos/importados (desenho): piperan.suportes
     limite_pt: dict = field(default_factory=dict)   # {spec, et, pontos [[T °C, P MPa]]}: limite da spec (specs_locais)
 
     def nos(self) -> dict:

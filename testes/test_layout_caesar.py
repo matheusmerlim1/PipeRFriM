@@ -38,9 +38,9 @@ def test_barras_na_posicao_do_caesar(tmp_path):
     assert txt["Vistas"] == ["Frente", "Trás", "Topo", "Baixo", "Esquerda", "Direita", "Isométrica"]
     assert txt["Desenho"] == ["Sólido", "Translúcido", "Aramado", "Linha de centro"]
     assert txt["Análise"][:3] == ["Lista de elementos", "Rodar em lote", "&Casos de carga…"] and txt["Zoom"][:2] == ["Aproximar", "Afastar"]
-    assert txt["Exibição"] == ["Restrições", "Números dos nós", "Comprimentos", "Tês/SIF"]
+    assert txt["Exibição"] == ["Restrições", "Suportes 3D (desenho)", "Números dos nós", "Comprimentos", "Tês/SIF"]
     assert {"Desfazer", "Refazer"} <= set(txt["Navegação"]) and "Fechar laço…" in txt["Nós"]
-    assert "Girar trecho…" in txt["Bloco"] and "Suportes de mola" in txt["Cargas"]
+    assert "Girar trecho…" in txt["Bloco"] and "Suportes de mola" in txt["Cargas"] and "Suporte pronto…" in txt["Cargas"]
     j.entrada.dx.setText("3000"); j.entrada.dx.editingFinished.emit()
     j._redesenhar(reset=True)
     for est in ("translucido", "aramado", "linha", "solido"):

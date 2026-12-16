@@ -48,6 +48,7 @@ def _limpo(x):
 def para_dict(mod: Modelo) -> dict:
     d = {"formato": "PipeRFriM", "versao": VERSAO, "nome": mod.nome, "t_ambiente": mod.t_ambiente,
          "notas": mod.notas, "incremento": mod.incremento, "limite_pt": _limpo(mod.limite_pt),
+         "suportes": _limpo(mod.suportes),
          "coords": {str(k): _limpo(v) for k, v in mod.coords.items()},
          "elementos": [_limpo(asdict(e)) for e in mod.elementos],
          "restricoes": [_limpo(asdict(r)) for r in mod.restricoes],
@@ -72,6 +73,7 @@ def de_dict(d: dict) -> Modelo:
                  incremento=int(d.get("incremento", INCREMENTO)))
     mod.coords = {int(k): np.array(v, float) for k, v in d.get("coords", {}).items()}
     mod.limite_pt = dict(d.get("limite_pt") or {})
+    mod.suportes = [dict(s) for s in d.get("suportes") or []]
     for e in d.get("elementos", []):
         e = _so_campos(Elemento, e)
         e["d"] = np.array(e["d"], float)

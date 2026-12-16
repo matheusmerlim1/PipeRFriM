@@ -160,7 +160,8 @@ def _barras(j):
                                        ("direita", "Direita", "lateral"), ("iso", "Isométrica", "iso"))])])
 
     _barras_grupo(j, Qt.TopToolBarArea, [
-        ("Exibição", [_marcar(j, "restricoes", "Restrições", v.ck_apoios), _marcar(j, "nos", "Números dos nós", v.ck_nos),
+        ("Exibição", [_marcar(j, "restricoes", "Restrições", v.ck_apoios),
+                      _marcar(j, "suportes", "Suportes 3D (desenho)", v.ck_suportes), _marcar(j, "nos", "Números dos nós", v.ck_nos),
                       _marcar(j, "comprimentos", "Comprimentos", v.ck_comp), _marcar(j, "tes", "Tês/SIF", v.ck_tes)]),
         ("Localizar", [A("localizar", "Localizar nó…", lambda *_: localizar(j)),
                        A("atualizar", "Redesenhar", lambda *_: j._redesenhar(reset=True))])])
@@ -200,6 +201,8 @@ def _barras(j):
               for ic, rot, c in (("restricoes", "Restrições", "rest"), ("molas", "Suportes de mola", "mola"),
                                  ("desloc", "Deslocamentos", "desloc"), ("forcas", "Forças/momentos", "forcas"),
                                  ("uniformes", "Cargas uniformes", "unif"))]
+    cargas.insert(1, A("suporte_pronto", "Suporte pronto…", lambda *_: F.suporte_pronto(j),
+                       dica="Põe um suporte da biblioteca (sapata, guia, batente, U-bolt, tirante, mola…) no nó"))
     cores = [A(ic, rot, lambda *_, k=k: v.cb_modo.setCurrentIndex(k), dica=f"Mostrar: {rot}")
              for k, (ic, rot) in enumerate((("modelo", "Modelo"), ("deformada", "Deformada"), ("tensoes", "Tensões (% adm.)")))]
     _barras_grupo(j, Qt.RightToolBarArea, [("Bloco", bloco), ("Temperatura e pressão", tp), ("Cargas", cargas),

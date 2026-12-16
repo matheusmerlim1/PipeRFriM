@@ -10,7 +10,8 @@ AZUL, VERM, VERDE, CINZA, LARANJA = "#1f5fa8", "#c0392b", "#2e9e44", "#555555", 
 TUBO = "#7d9cbf"
 
 NOMES2 = ["recortar", "copiar", "colar", "imprimir", "inserir_antes", "inserir_depois", "salvar_verificar",
-          "plot", "grafico", "lote", "valvula", "flange", "dinamica", "molas_projeto", "ambiente", "melhorias"]
+          "plot", "grafico", "lote", "valvula", "flange", "dinamica", "molas_projeto", "ambiente", "melhorias",
+          "suportes", "suporte_pronto"]
 
 
 def _folha(p, x, y, w=11, h=14, cor="white"):
@@ -112,6 +113,14 @@ def desenhar2(p, nome) -> bool:
         for y in (3, 8, 13, 18, 22):
             p.drawLine(QPointF(4, 12), QPointF(21, y))
         p.setPen(Qt.NoPen); p.setBrush(QColor(CINZA)); p.drawEllipse(QPointF(4, 12), 2.5, 2.5)
+    elif nome in ("suportes", "suporte_pronto"):    # tubo sobre sapata e viga (+ sinal verde = pôr um pronto)
+        p.setPen(QPen(QColor(TUBO), 5, c=Qt.FlatCap)); p.drawLine(QPointF(2, 8), QPointF(22, 8))
+        p.setPen(QPen(QColor(CINZA), 1.2)); p.setBrush(QColor("#9aa1a9"))
+        p.drawRect(QRectF(8, 11, 8, 4)); p.drawRect(QRectF(3, 15, 18, 2.5)); p.drawRect(QRectF(11, 17.5, 2, 3))
+        p.drawRect(QRectF(3, 20.5, 18, 2))
+        if nome == "suporte_pronto":
+            p.setPen(QPen(QColor(VERDE), 2.4))
+            p.drawLine(QPointF(19, 0.5), QPointF(19, 6.5)); p.drawLine(QPointF(16, 3.5), QPointF(22, 3.5))
     else:
         return False
     return True

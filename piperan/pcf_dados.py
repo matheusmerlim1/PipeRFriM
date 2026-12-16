@@ -19,7 +19,7 @@ import re
 
 import numpy as np
 
-from . import pcf_leitura, sw_suportes, tubos
+from . import pcf_leitura, suportes, sw_suportes, tubos
 from .caesar import cmat
 from .modelo import Intersecao, Restricao
 
@@ -225,6 +225,8 @@ def restricoes_e_tes(mod, P, inc, ars, tes, sup_em, no_de):
         for c in lst:
             tag = c.get("support-tag") or c.get("tag") or ""
             if c.get("tipos"):                                   # suporte lido do SOLIDWORKS (sw_suportes)
+                rel = np.asarray(c.get("malha", np.zeros((0, 3, 3))), float) - P.p[i]
+                mod.suportes.append(suportes.importado(tag, c.get("modelo", ""), rel[..., [0, 2, 1]] * [1, 1, -1]))
                 for tipo, cos in sw_suportes.restricoes(c, _vertical(P, ars, inc.get(i, []))):
                     mod.restricoes.append(Restricao(no=no_de[i], tipo=tipo, cos=cos, tag=tag,
                                                     mola="projetar" if tipo == "MOLA" else ""))
